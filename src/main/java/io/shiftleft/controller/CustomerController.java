@@ -115,6 +115,20 @@ public class CustomerController {
 		return sb.toString();
 	}
 
+	/** Context path made only of safe path segments: no scheme, host, "//", backslash or dot segments. */
+	private static final Pattern SAFE_CONTEXT_PATH = Pattern.compile("^(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*$");
+
+	/**
+	 * Builds a same-origin, relative Location value from server-side data only.
+	 * The context path is accepted only if it is a plain path (fail closed to the
+	 * root otherwise), so it can never carry a scheme/host or protocol-relative
+	 * target; the id is the numeric, server-generated customer id.
+	 */
+	static String buildCustomerLocation(String contextPath, long customerId) {
+		String base = (contextPath != null && SAFE_CONTEXT_PATH.matcher(contextPath).matches()) ? contextPath : "";
+		return base + "/customers/" + customerId;
+	}
+
 	private void dispatchEventToSalesForce(String event)
 			throws ClientProtocolException, IOException, AuthenticationException {
 		CloseableHttpClient client = HttpClients.createDefault();
@@ -349,8 +363,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", sanitizeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", buildCustomerLocation(request.getContextPath(), customer1.getId()));
 
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
@@ -395,8 +408,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				sanitizeHeaderValue(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+		httpResponse.setHeader("Location", buildCustomerLocation(request.getContextPath(), customer.getId()));
 
 		return createdcustomer;
 	}
