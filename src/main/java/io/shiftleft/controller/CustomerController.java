@@ -19,6 +19,7 @@ import java.util.Base64;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import java.util.Set;
 import javax.annotation.PostConstruct;
@@ -71,6 +72,11 @@ import org.springframework.web.util.HtmlUtils;
 @PropertySource({ "classpath:config/application-sfdc.properties" })
 @RestController
 public class CustomerController {
+
+	// upper bound for the base64 encoded settings cookie value
+	private static final int MAX_SETTINGS_LENGTH = 4096;
+	// strict standard base64 alphabet with optional padding
+	private static final Pattern BASE64_PATTERN = Pattern.compile("^[A-Za-z0-9+/]*={0,2}$");
 
 	@Autowired
 	private CustomerRepository customerRepository;
@@ -242,6 +248,12 @@ public class CustomerController {
     {
       httpResponse.getOutputStream().println("Wrong md5");
       throw new Exception("Invalid MD5");
+    }
+
+    // Validate/bound the untrusted value before decoding (strict base64 alphabet, max length)
+    if (base64txt.length() > MAX_SETTINGS_LENGTH || !BASE64_PATTERN.matcher(base64txt).matches()) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
     }
 
     // Now we can store on filesystem
