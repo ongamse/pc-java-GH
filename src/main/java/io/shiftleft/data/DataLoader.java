@@ -59,7 +59,7 @@ public class DataLoader implements CommandLineRunner {
 
     log.info("Start Loading AWS Properties");
     log.info("AWS AccessKey is {} and SecretKey is {}", env.getProperty("aws.accesskey"),
-        env.getProperty("aws.secretkey"));
+        env.getProperty("aws.secretkey") != null ? "[REDACTED]" : "[not set]");
     log.info("AWS Bucket is {}", env.getProperty("aws.bucket"));
     log.info("End Loading AWS Properties");
 
