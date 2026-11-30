@@ -56,7 +56,7 @@ public class AdminController {
   }
 
   // helper
-  private boolean isAdmin(String auth)
+  static boolean isAdmin(String auth)
   {
     try {
       int dot = auth.indexOf('.');
