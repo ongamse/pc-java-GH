@@ -84,6 +84,7 @@ public class CustomerController {
 
 	private static final int MAX_SETTINGS_B64_LENGTH = 4096;
 	private static final Pattern BASE64_PATTERN = Pattern.compile("^[A-Za-z0-9+/]*={0,2}$");
+	private static final Pattern SAFE_CONTEXT_PATH_PATTERN = Pattern.compile("^(/[A-Za-z0-9._~-]+)*$");
 	private static final Pattern SETTINGS_FILENAME_PATTERN = Pattern.compile("^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}$");
 
 	/**
@@ -102,6 +103,22 @@ public class CustomerController {
 			}
 		}
 		return sb.toString();
+	}
+
+	/**
+	 * Builds a same-origin, root-relative Location for a customer resource (CWE-601).
+	 * The context path is request-derived, so it is only used when it is a plain
+	 * sequence of path segments; otherwise it is dropped and the fixed path
+	 * "/customers/{id}" is returned. The result never carries a scheme, host,
+	 * "//" prefix or backslash, so it can only point back to this application.
+	 */
+	private static String customerLocation(String contextPath, long customerId) {
+		String prefix = "";
+		if (contextPath != null && SAFE_CONTEXT_PATH_PATTERN.matcher(contextPath).matches()
+				&& !contextPath.contains("..")) {
+			prefix = contextPath;
+		}
+		return prefix + "/customers/" + customerId;
 	}
 
 	@PostConstruct
@@ -347,8 +364,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", sanitizeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", customerLocation(request.getContextPath(), customer1.getId()));
 
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
@@ -395,8 +411,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				sanitizeHeaderValue(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+		httpResponse.setHeader("Location", customerLocation(request.getContextPath(), customer.getId()));
 
 		return createdcustomer;
 	}
