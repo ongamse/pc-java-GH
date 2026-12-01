@@ -1,13 +1,11 @@
 package io.shiftleft.controller;
 
 import io.shiftleft.model.AuthToken;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.ObjectInputStream;
-import java.io.ObjectOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -27,16 +25,32 @@ import org.springframework.web.bind.annotation.RequestMethod;
 public class AdminController {
   private String fail = "redirect:/";
 
+  private static final int MAX_AUTH_BASE64_LENGTH = 8192;
+  private static final Pattern BASE64_PATTERN = Pattern.compile("^[A-Za-z0-9+/]*={0,2}$");
+
+  private static final Pattern ROLE_PATTERN = Pattern.compile("^role=([0-9]{1,9})$");
+
+  // helper: bound length and charset before decoding untrusted Base64
+  private static byte[] decodeBase64Bounded(String value) {
+    if (value == null || value.length() > MAX_AUTH_BASE64_LENGTH || !BASE64_PATTERN.matcher(value).matches()) {
+      throw new IllegalArgumentException("invalid base64 input");
+    }
+    return Base64.getDecoder().decode(value);
+  }
+
   // helper
   private boolean isAdmin(String auth)
   {
     try {
-      ByteArrayInputStream bis = new ByteArrayInputStream(Base64.getDecoder().decode(auth));
-      ObjectInputStream objectInputStream = new ObjectInputStream(bis);
-      Object authToken = objectInputStream.readObject();
-      return ((AuthToken) authToken).isAdmin();
+      // cookie payload is a plain-text "role=<int>" value, not a serialized object
+      String payload = new String(decodeBase64Bounded(auth), StandardCharsets.UTF_8);
+      Matcher matcher = ROLE_PATTERN.matcher(payload);
+      if (!matcher.matches()) {
+        return false;
+      }
+      return new AuthToken(Integer.parseInt(matcher.group(1))).isAdmin();
     } catch (Exception ex) {
-      System.out.println(" cookie cannot be deserialized: "+ex.getMessage());
+      System.out.println(" cookie cannot be parsed: "+ex.getMessage());
       return false;
     }
   }
@@ -103,10 +117,8 @@ public class AdminController {
       if(pass[1] != null && pass[1].length()>0 && pass[1].equals("shiftleftsecret"))
       {
         AuthToken authToken = new AuthToken(AuthToken.ADMIN);
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        ObjectOutputStream oos = new ObjectOutputStream(bos);
-        oos.writeObject(authToken);
-        String cookieValue = new String(Base64.getEncoder().encode(bos.toByteArray()));
+        String cookieValue = Base64.getEncoder().encodeToString(
+            ("role=" + authToken.getRole()).getBytes(StandardCharsets.UTF_8));
         response.addCookie(new Cookie("auth", cookieValue ));
 
         // cookie is lost after redirection
