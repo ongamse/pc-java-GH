@@ -85,6 +85,7 @@ public class CustomerController {
 	private static final int MAX_SETTINGS_BASE64_LENGTH = 8192;
 	private static final Pattern BASE64_PATTERN = Pattern.compile("^[A-Za-z0-9+/]*={0,2}$");
 	private static final Pattern HEADER_CONTROL_CHARS = Pattern.compile("[\\p{Cntrl}]");
+	private static final Pattern SAFE_CONTEXT_PATH = Pattern.compile("^(/[A-Za-z0-9._~-]+)*$");
 
 	/**
 	 * Removes CR, LF and all other control characters so untrusted data cannot
@@ -95,6 +96,16 @@ public class CustomerController {
 			return "";
 		}
 		return HEADER_CONTROL_CHARS.matcher(value).replaceAll("");
+	}
+
+	/**
+	 * Builds a server-relative redirect target "/[context]/customers/{id}". The context path
+	 * must be a sequence of safe path segments (so it can never be empty-host, "//host",
+	 * absolute or scheme-bearing); otherwise it is dropped. The id is numeric.
+	 */
+	private static String buildCustomerLocation(String contextPath, long customerId) {
+		String ctx = (contextPath != null && SAFE_CONTEXT_PATH.matcher(contextPath).matches()) ? contextPath : "";
+		return sanitizeHeaderValue(ctx + "/customers/" + customerId);
 	}
 
 	@PostConstruct
@@ -329,8 +340,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", sanitizeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", buildCustomerLocation(request.getContextPath(), customer1.getId()));
 
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
@@ -375,8 +385,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location", sanitizeHeaderValue(
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+		httpResponse.setHeader("Location", buildCustomerLocation(request.getContextPath(), customer.getId()));
 
 		return createdcustomer;
 	}
