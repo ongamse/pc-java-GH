@@ -84,6 +84,18 @@ public class CustomerController {
 
 	private static final int MAX_SETTINGS_BASE64_LENGTH = 8192;
 	private static final Pattern BASE64_PATTERN = Pattern.compile("^[A-Za-z0-9+/]*={0,2}$");
+	private static final Pattern HEADER_CONTROL_CHARS = Pattern.compile("[\\p{Cntrl}]");
+
+	/**
+	 * Removes CR, LF and all other control characters so untrusted data cannot
+	 * split or inject HTTP response headers.
+	 */
+	private static String sanitizeHeaderValue(String value) {
+		if (value == null) {
+			return "";
+		}
+		return HEADER_CONTROL_CHARS.matcher(value).replaceAll("");
+	}
 
 	@PostConstruct
 	public void init() {
@@ -207,7 +219,7 @@ public class CustomerController {
             // encode the file settings, md5sum is removed
             String s = new String(Base64.getEncoder().encode(filecontent.replace(md5sum, "").getBytes()));
             // setting the new cookie
-            httpResponse.setHeader("Cookie", "settings=" + s + "," + md5sum);
+            httpResponse.setHeader("Cookie", "settings=" + s + "," + sanitizeHeaderValue(md5sum));
             return;
           }
         }
@@ -317,8 +329,8 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId()));
+    httpResponse.setHeader("Location", sanitizeHeaderValue(String.format("%s/customers/%s",
+                           request.getContextPath(), customer1.getId())));
 
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
@@ -363,8 +375,8 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId()));
+		httpResponse.setHeader("Location", sanitizeHeaderValue(
+				String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
 
 		return createdcustomer;
 	}
