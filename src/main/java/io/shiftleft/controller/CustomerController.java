@@ -106,6 +106,20 @@ public class CustomerController {
 		return value;
 	}
 
+	/**
+	 * Builds a same-origin, path-only Location value for a customer resource.
+	 * The context path is accepted only if it is empty or a plain absolute path
+	 * (no scheme, authority, "//", backslash, "..", or other special characters);
+	 * otherwise it is dropped, so the redirect can never point to another host.
+	 */
+	private static String customerLocation(WebRequest request, long customerId) {
+		String contextPath = request.getContextPath();
+		if (contextPath == null || !contextPath.matches("(/[A-Za-z0-9._~-]+)*") || contextPath.contains("..")) {
+			contextPath = "";
+		}
+		return safeHeaderValue(contextPath + "/customers/" + customerId);
+	}
+
 	private void dispatchEventToSalesForce(String event)
 			throws ClientProtocolException, IOException, AuthenticationException {
 		CloseableHttpClient client = HttpClients.createDefault();
@@ -329,8 +343,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", safeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", customerLocation(request, customer1.getId()));
 
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
@@ -375,8 +388,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				safeHeaderValue(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+		httpResponse.setHeader("Location", customerLocation(request, customer.getId()));
 
 		return createdcustomer;
 	}
