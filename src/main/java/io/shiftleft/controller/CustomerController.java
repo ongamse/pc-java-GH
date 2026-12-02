@@ -89,6 +89,37 @@ public class CustomerController {
 		log.info("End Loading SalesForce Properties");
 	}
 
+	/**
+	 * Rejects values containing CR, LF or other control characters so that
+	 * request-derived data cannot split or inject HTTP response headers.
+	 */
+	private static String safeHeaderValue(String value) {
+		if (value == null) {
+			return "";
+		}
+		for (int i = 0; i < value.length(); i++) {
+			char c = value.charAt(i);
+			if (c == '\r' || c == '\n' || c == '\0' || (c < 0x20 && c != '\t') || c == 0x7f) {
+				throw new IllegalArgumentException("Illegal character in HTTP header value");
+			}
+		}
+		return value;
+	}
+
+	/**
+	 * Builds a same-origin, path-only Location value for a customer resource.
+	 * The context path is accepted only if it is empty or a plain absolute path
+	 * (no scheme, authority, "//", backslash, "..", or other special characters);
+	 * otherwise it is dropped, so the redirect can never point to another host.
+	 */
+	private static String customerLocation(WebRequest request, long customerId) {
+		String contextPath = request.getContextPath();
+		if (contextPath == null || !contextPath.matches("(/[A-Za-z0-9._~-]+)*") || contextPath.contains("..")) {
+			contextPath = "";
+		}
+		return safeHeaderValue(contextPath + "/customers/" + customerId);
+	}
+
 	private void dispatchEventToSalesForce(String event)
 			throws ClientProtocolException, IOException, AuthenticationException {
 		CloseableHttpClient client = HttpClients.createDefault();
@@ -202,7 +233,7 @@ public class CustomerController {
             // encode the file settings, md5sum is removed
             String s = new String(Base64.getEncoder().encode(filecontent.replace(md5sum, "").getBytes()));
             // setting the new cookie
-            httpResponse.setHeader("Cookie", "settings=" + s + "," + md5sum);
+            httpResponse.setHeader("Cookie", safeHeaderValue("settings=" + s + "," + md5sum));
             return;
           }
         }
@@ -238,17 +269,29 @@ public class CustomerController {
     // Check md5sum
     String cookieMD5sum = cookie[1];
     String calcMD5Sum = DigestUtils.md5Hex(base64txt);
-	if(!cookieMD5sum.equals(calcMD5Sum))
+	if(!MessageDigest.isEqual(cookieMD5sum.getBytes(StandardCharsets.UTF_8), calcMD5Sum.getBytes(StandardCharsets.UTF_8)))
     {
       httpResponse.getOutputStream().println("Wrong md5");
       throw new Exception("Invalid MD5");
     }
 
     // Now we can store on filesystem
-    String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
+    String[] settings;
+    try {
+      settings = new String(Base64.getDecoder().decode(base64txt), StandardCharsets.UTF_8).split(",");
+    } catch (IllegalArgumentException e) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
+    }
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");
-	  File file = new File(cpr.getPath()+settings[0]);
+    // the filename comes from the cookie: it must stay inside the storage directory
+    File baseDir = new File(cpr.getPath()).getCanonicalFile();
+    File file = new File(baseDir, settings[0]).getCanonicalFile();
+    if (settings[0].indexOf('\0') >= 0 || !file.getPath().startsWith(baseDir.getPath() + File.separator)) {
+      httpResponse.getOutputStream().println("Invalid settings file");
+      throw new Exception("invalid settings file name");
+    }
     if(!file.exists()) {
       file.getParentFile().mkdirs();
     }
@@ -277,7 +320,7 @@ public class CustomerController {
    * @return String
    * @throws IOException
    */
-  @RequestMapping(value = "/debug", method = RequestMethod.GET)
+  @RequestMapping(value = "/debug", method = RequestMethod.GET, produces = "text/plain;charset=UTF-8")
   public String debug(@RequestParam String customerId,
 					  @RequestParam int clientId,
 					  @RequestParam String firstName,
@@ -300,10 +343,9 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId()));
+    httpResponse.setHeader("Location", customerLocation(request, customer1.getId()));
 
-    return customer1.toString().toLowerCase().replace("script","");
+    return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
 
 	/**
@@ -346,8 +388,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId()));
+		httpResponse.setHeader("Location", customerLocation(request, customer.getId()));
 
 		return createdcustomer;
 	}
