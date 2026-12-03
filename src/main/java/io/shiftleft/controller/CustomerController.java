@@ -93,6 +93,17 @@ public class CustomerController {
 		log.info("End Loading SalesForce Properties");
 	}
 
+	/**
+	 * Fail closed if a value destined for an HTTP response header contains CR or LF
+	 * (HTTP response splitting / header injection).
+	 */
+	private static String requireNoCrLf(String value) {
+		if (value != null && (value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0)) {
+			throw new IllegalArgumentException("Illegal characters in HTTP header value");
+		}
+		return value;
+	}
+
 	private void dispatchEventToSalesForce(String event)
 			throws ClientProtocolException, IOException, AuthenticationException {
 		CloseableHttpClient client = HttpClients.createDefault();
@@ -206,7 +217,7 @@ public class CustomerController {
             // encode the file settings, md5sum is removed
             String s = new String(Base64.getEncoder().encode(filecontent.replace(md5sum, "").getBytes()));
             // setting the new cookie
-            httpResponse.setHeader("Cookie", "settings=" + s + "," + md5sum);
+            httpResponse.setHeader("Cookie", requireNoCrLf("settings=" + s + "," + md5sum));
             return;
           }
         }
@@ -324,8 +335,8 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId()));
+    httpResponse.setHeader("Location", requireNoCrLf(String.format("%s/customers/%s",
+                           request.getContextPath(), customer1.getId())));
 
     // HTML-encode the echoed customer data (contains attacker-controlled request params)
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
@@ -372,7 +383,7 @@ public class CustomerController {
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
 		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId()));
+				requireNoCrLf(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
 
 		return createdcustomer;
 	}
