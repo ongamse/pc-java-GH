@@ -1,13 +1,14 @@
 package io.shiftleft.controller;
 
 import io.shiftleft.model.AuthToken;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.ObjectInputStream;
-import java.io.ObjectOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.Base64;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -26,19 +27,60 @@ import org.springframework.web.bind.annotation.RequestMethod;
 @Controller
 public class AdminController {
   private String fail = "redirect:/";
+  private static final int MAX_AUTH_BASE64_LENGTH = 4096;
+  private static final java.util.regex.Pattern BASE64_PATTERN =
+      java.util.regex.Pattern.compile("^[A-Za-z0-9+/]*={0,2}$");
+  private static final java.util.regex.Pattern ROLE_PATTERN =
+      java.util.regex.Pattern.compile("^[0-9]{1,3}$");
+  private static final byte[] TOKEN_KEY = loadTokenKey();
 
   // helper
   private boolean isAdmin(String auth)
   {
     try {
-      ByteArrayInputStream bis = new ByteArrayInputStream(Base64.getDecoder().decode(auth));
-      ObjectInputStream objectInputStream = new ObjectInputStream(bis);
-      Object authToken = objectInputStream.readObject();
-      return ((AuthToken) authToken).isAdmin();
+      // Bound and validate the untrusted Base64 payload before decoding it
+      if (auth == null || auth.length() > MAX_AUTH_BASE64_LENGTH
+          || !BASE64_PATTERN.matcher(auth).matches()) {
+        return false;
+      }
+      // Token format: Base64("<role>:<hex HMAC-SHA256(role)>"); no native deserialization
+      String decoded = new String(Base64.getDecoder().decode(auth), StandardCharsets.UTF_8);
+      String[] parts = decoded.split(":", -1);
+      if (parts.length != 2 || !ROLE_PATTERN.matcher(parts[0]).matches()) {
+        return false;
+      }
+      byte[] expected = sign(parts[0]).getBytes(StandardCharsets.UTF_8);
+      byte[] actual = parts[1].getBytes(StandardCharsets.UTF_8);
+      if (!MessageDigest.isEqual(expected, actual)) {
+        return false;
+      }
+      return new AuthToken(Integer.parseInt(parts[0])).isAdmin();
     } catch (Exception ex) {
-      System.out.println(" cookie cannot be deserialized: "+ex.getMessage());
+      System.out.println(" cookie cannot be verified: "+ex.getMessage());
       return false;
     }
+  }
+
+  private static byte[] loadTokenKey() {
+    String configured = System.getenv("AUTH_TOKEN_SECRET");
+    if (configured != null && !configured.isEmpty()) {
+      return configured.getBytes(StandardCharsets.UTF_8);
+    }
+    // No configured secret: use a random per-process key (tokens do not survive restarts)
+    byte[] key = new byte[32];
+    new SecureRandom().nextBytes(key);
+    return key;
+  }
+
+  private static String sign(String payload) throws GeneralSecurityException {
+    Mac mac = Mac.getInstance("HmacSHA256");
+    mac.init(new SecretKeySpec(TOKEN_KEY, "HmacSHA256"));
+    byte[] sig = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
+    StringBuilder sb = new StringBuilder(sig.length * 2);
+    for (byte b : sig) {
+      sb.append(String.format("%02x", b));
+    }
+    return sb.toString();
   }
 
   //
@@ -103,10 +145,9 @@ public class AdminController {
       if(pass[1] != null && pass[1].length()>0 && pass[1].equals("shiftleftsecret"))
       {
         AuthToken authToken = new AuthToken(AuthToken.ADMIN);
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        ObjectOutputStream oos = new ObjectOutputStream(bos);
-        oos.writeObject(authToken);
-        String cookieValue = new String(Base64.getEncoder().encode(bos.toByteArray()));
+        String rolePayload = Integer.toString(authToken.getRole());
+        String cookieValue = Base64.getEncoder().encodeToString(
+            (rolePayload + ":" + sign(rolePayload)).getBytes(StandardCharsets.UTF_8));
         response.addCookie(new Cookie("auth", cookieValue ));
 
         // cookie is lost after redirection
