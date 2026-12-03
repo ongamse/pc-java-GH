@@ -26,11 +26,19 @@ import org.springframework.web.bind.annotation.RequestMethod;
 @Controller
 public class AdminController {
   private String fail = "redirect:/";
+  private static final int MAX_AUTH_BASE64_LENGTH = 4096;
+  private static final java.util.regex.Pattern BASE64_PATTERN =
+      java.util.regex.Pattern.compile("^[A-Za-z0-9+/]*={0,2}$");
 
   // helper
   private boolean isAdmin(String auth)
   {
     try {
+      // Bound and validate the untrusted Base64 payload before decoding it
+      if (auth == null || auth.length() > MAX_AUTH_BASE64_LENGTH
+          || !BASE64_PATTERN.matcher(auth).matches()) {
+        return false;
+      }
       ByteArrayInputStream bis = new ByteArrayInputStream(Base64.getDecoder().decode(auth));
       ObjectInputStream objectInputStream = new ObjectInputStream(bis);
       Object authToken = objectInputStream.readObject();

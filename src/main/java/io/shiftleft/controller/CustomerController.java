@@ -72,6 +72,10 @@ import org.springframework.web.util.HtmlUtils;
 @RestController
 public class CustomerController {
 
+	private static final int MAX_SETTINGS_BASE64_LENGTH = 4096;
+	private static final java.util.regex.Pattern BASE64_PATTERN =
+			java.util.regex.Pattern.compile("^[A-Za-z0-9+/]*={0,2}$");
+
 	@Autowired
 	private CustomerRepository customerRepository;
 
@@ -245,6 +249,12 @@ public class CustomerController {
     }
 
     // Now we can store on filesystem
+    // Bound and validate the untrusted Base64 payload before decoding it
+    if (base64txt.length() > MAX_SETTINGS_BASE64_LENGTH
+        || !BASE64_PATTERN.matcher(base64txt).matches()) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
+    }
     String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");
