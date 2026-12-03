@@ -335,8 +335,8 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", requireNoCrLf(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    // Relative reference: resolved by the client against the current request, no request data in target
+    httpResponse.setHeader("Location", requireNoCrLf(String.format("customers/%s", customer1.getId())));
 
     // HTML-encode the echoed customer data (contains attacker-controlled request params)
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
@@ -382,8 +382,9 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
+		// Relative reference: resolved by the client against the current request, no request data in target
 		httpResponse.setHeader("Location",
-				requireNoCrLf(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+				requireNoCrLf(String.format("customers/%s", customer.getId())));
 
 		return createdcustomer;
 	}
