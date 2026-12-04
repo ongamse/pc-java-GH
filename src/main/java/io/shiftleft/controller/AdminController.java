@@ -4,8 +4,10 @@ import io.shiftleft.model.AuthToken;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InvalidClassException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.io.ObjectStreamClass;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import javax.servlet.http.Cookie;
@@ -27,14 +29,42 @@ import org.springframework.web.bind.annotation.RequestMethod;
 public class AdminController {
   private String fail = "redirect:/";
 
+  // upper bound for the decoded auth cookie (a serialized AuthToken is well below this)
+  private static final int MAX_AUTH_COOKIE_BYTES = 1024;
+
+  /**
+   * ObjectInputStream that only resolves the AuthToken class, so an attacker-supplied
+   * cookie cannot instantiate arbitrary (gadget) classes during deserialization.
+   */
+  private static final class AuthTokenObjectInputStream extends ObjectInputStream {
+    AuthTokenObjectInputStream(ByteArrayInputStream in) throws IOException {
+      super(in);
+    }
+
+    @Override
+    protected Class<?> resolveClass(ObjectStreamClass desc) throws IOException, ClassNotFoundException {
+      if (!AuthToken.class.getName().equals(desc.getName())) {
+        throw new InvalidClassException(desc.getName(), "Unauthorized deserialization attempt");
+      }
+      return super.resolveClass(desc);
+    }
+  }
+
   // helper
   private boolean isAdmin(String auth)
   {
     try {
-      ByteArrayInputStream bis = new ByteArrayInputStream(Base64.getDecoder().decode(auth));
-      ObjectInputStream objectInputStream = new ObjectInputStream(bis);
-      Object authToken = objectInputStream.readObject();
-      return ((AuthToken) authToken).isAdmin();
+      if (auth == null || auth.length() > MAX_AUTH_COOKIE_BYTES * 2) {
+        return false;
+      }
+      byte[] raw = Base64.getDecoder().decode(auth);
+      if (raw.length > MAX_AUTH_COOKIE_BYTES) {
+        return false;
+      }
+      try (ObjectInputStream objectInputStream = new AuthTokenObjectInputStream(new ByteArrayInputStream(raw))) {
+        Object authToken = objectInputStream.readObject();
+        return (authToken instanceof AuthToken) && ((AuthToken) authToken).isAdmin();
+      }
     } catch (Exception ex) {
       System.out.println(" cookie cannot be deserialized: "+ex.getMessage());
       return false;
