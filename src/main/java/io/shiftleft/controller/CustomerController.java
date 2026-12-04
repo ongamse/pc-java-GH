@@ -61,6 +61,7 @@ import io.shiftleft.model.Customer;
 import io.shiftleft.repository.CustomerRepository;
 
 import org.springframework.web.util.HtmlUtils;
+import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Customer Controller exposes a series of RESTful endpoints
@@ -82,6 +83,21 @@ public class CustomerController {
 
 	// upper bound for the base64 payload accepted from the settings cookie
 	private static final int MAX_SETTINGS_BASE64_CHARS = 8192;
+
+	private static final java.util.regex.Pattern MD5_HEX_PATTERN = java.util.regex.Pattern.compile("[0-9a-fA-F]{32}");
+
+	/**
+	 * Builds the Location header value for a customer: context path plus an
+	 * encoded path segment per component. Rejects CR/LF to prevent header splitting.
+	 */
+	private static String buildCustomerLocation(String contextPath, Object customerId) {
+		String base = contextPath == null ? "" : contextPath;
+		String id = String.valueOf(customerId);
+		if (base.indexOf('\r') >= 0 || base.indexOf('\n') >= 0 || id.indexOf('\r') >= 0 || id.indexOf('\n') >= 0) {
+			throw new InvalidCustomerRequestException();
+		}
+		return UriComponentsBuilder.fromPath(base).pathSegment("customers", id).build().encode().toUriString();
+	}
 
 	@PostConstruct
 	public void init() {
@@ -190,6 +206,11 @@ public class CustomerController {
           throw new Exception("cookie is incorrect");
         }
         String md5sum = request.getHeader("Cookie").substring("settings=".length(), 41);
+        // md5sum is echoed back in a response header: only a 32 char hex digest is acceptable (no CR/LF)
+        if (!MD5_HEX_PATTERN.matcher(md5sum).matches()) {
+          httpResponse.getOutputStream().println("Error");
+          throw new Exception("cookie is incorrect");
+        }
     	ClassPathResource cpr = new ClassPathResource("static");
     	File folder = new File(cpr.getPath());
 		File[] listOfFiles = folder.listFiles();
@@ -326,8 +347,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId()));
+    httpResponse.setHeader("Location", buildCustomerLocation(request.getContextPath(), customer1.getId()));
 
     httpResponse.setHeader("X-Content-Type-Options", "nosniff");
     // plain-text response, additionally HTML-encoded so reflected input is never interpreted as markup
@@ -374,8 +394,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId()));
+		httpResponse.setHeader("Location", buildCustomerLocation(request.getContextPath(), createdcustomer.getId()));
 
 		return createdcustomer;
 	}
