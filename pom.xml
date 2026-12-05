@@ -75,7 +75,12 @@
         <jackson.mapper.version>1.5.6</jackson.mapper.version>
     </properties>
             <version>2.9.10.8</version>
-        <jackson.mapper.version>1.5.6</jackson.mapper.version>
+        <dependency>
+            <groupId>net.minidev</groupId>
+            <artifactId>json-smart</artifactId>
+            <version>2.4.1</version>
+        </dependency>
+    </dependencies>
         <spring.version>5.3.32</spring.version>
         		<groupId>org.apache.maven.plugins</groupId>
         		<artifactId>maven-compiler-plugin</artifactId>
