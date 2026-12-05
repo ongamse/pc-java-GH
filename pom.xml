@@ -8,8 +8,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.5.12</version>
-    </parent>
+        <version>2.7.18</version>
     <dependencies>
         <dependency>
     		<groupId>commons-io</groupId>
@@ -68,9 +67,7 @@
             <scope>test</scope>
         </dependency>
         </dependency>
-        <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
-            <artifactId>jackson-databind</artifactId>
+        </dependency>
             <version>2.8.11.3</version>
     </dependencies>
     <properties>
