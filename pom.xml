@@ -74,7 +74,7 @@
             <version>2.8.11.2</version>
         <jackson.mapper.version>1.5.6</jackson.mapper.version>
     </properties>
-            <version>2.9.10.4</version>
+            <artifactId>jackson-databind</artifactId>
         <jackson.mapper.version>1.5.6</jackson.mapper.version>
         <spring.version>5.3.32</spring.version>
         		<groupId>org.apache.maven.plugins</groupId>
