@@ -8,6 +8,7 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.regex.Pattern;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -25,11 +26,21 @@ import org.springframework.web.bind.annotation.RequestMethod;
  */
 @Controller
 public class AdminController {
+  private static final int MAX_AUTH_BASE64_LENGTH = 8192;
+  private static final Pattern STRICT_BASE64 = Pattern.compile("^[A-Za-z0-9+/]*={0,2}$");
+
   private String fail = "redirect:/";
 
   // helper
   private boolean isAdmin(String auth)
   {
+    // Strict charset/length allowlist before decoding untrusted Base64
+    if (auth == null
+        || auth.length() > MAX_AUTH_BASE64_LENGTH
+        || auth.length() % 4 != 0
+        || !STRICT_BASE64.matcher(auth).matches()) {
+      return false;
+    }
     try {
       ByteArrayInputStream bis = new ByteArrayInputStream(Base64.getDecoder().decode(auth));
       ObjectInputStream objectInputStream = new ObjectInputStream(bis);

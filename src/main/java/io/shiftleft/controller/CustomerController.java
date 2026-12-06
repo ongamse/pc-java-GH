@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.List;
 
 import java.util.Set;
+import java.util.regex.Pattern;
 import javax.annotation.PostConstruct;
 import javax.servlet.http.HttpServletResponse;
 import org.apache.commons.codec.digest.DigestUtils;
@@ -79,6 +80,10 @@ public class CustomerController {
 	Environment env;
 	
 	private static Logger log = LoggerFactory.getLogger(CustomerController.class);
+
+	private static final int MAX_SETTINGS_BASE64_LENGTH = 4096;
+	private static final Pattern STRICT_BASE64 =
+			Pattern.compile("^[A-Za-z0-9+/]*={0,2}$");
 
 	@PostConstruct
 	public void init() {
@@ -242,6 +247,14 @@ public class CustomerController {
     {
       httpResponse.getOutputStream().println("Wrong md5");
       throw new Exception("Invalid MD5");
+    }
+
+    // Strict charset/length allowlist before decoding untrusted Base64
+    if (base64txt.length() > MAX_SETTINGS_BASE64_LENGTH
+        || base64txt.length() % 4 != 0
+        || !STRICT_BASE64.matcher(base64txt).matches()) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
     }
 
     // Now we can store on filesystem
