@@ -11,6 +11,8 @@ import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -21,6 +23,7 @@ import java.util.HashSet;
 import java.util.List;
 
 import java.util.Set;
+import java.util.regex.Pattern;
 import javax.annotation.PostConstruct;
 import javax.servlet.http.HttpServletResponse;
 import org.apache.commons.codec.digest.DigestUtils;
@@ -79,6 +82,35 @@ public class CustomerController {
 	Environment env;
 	
 	private static Logger log = LoggerFactory.getLogger(CustomerController.class);
+
+	private static final int MAX_SETTINGS_BASE64_LENGTH = 4096;
+	private static final Pattern STRICT_BASE64 =
+			Pattern.compile("^[A-Za-z0-9+/]*={0,2}$");
+
+	private static final Pattern HEADER_UNSAFE_CHARS =
+			Pattern.compile("[\\p{Cntrl}\\u0085\\u2028\\u2029]");
+
+	/**
+	 * Removes CR/LF and other control characters from a value that is placed
+	 * in an HTTP response header, preventing header injection / response splitting.
+	 */
+	private static String sanitizeHeaderValue(String value) {
+		return HEADER_UNSAFE_CHARS.matcher(value).replaceAll("");
+	}
+
+	// Same-origin context path: zero or more "/segment" parts, never "//" or a scheme/host.
+	private static final Pattern SAFE_CONTEXT_PATH =
+			Pattern.compile("^(/[A-Za-z0-9._~-]+)*$");
+
+	/**
+	 * Builds a same-origin relative Location value for a customer. The context path
+	 * is only used when it is a plain path; otherwise it falls back to the root.
+	 */
+	private static String customerLocation(String contextPath, long customerId) {
+		String base = (contextPath != null && SAFE_CONTEXT_PATH.matcher(contextPath).matches())
+				? contextPath : "";
+		return sanitizeHeaderValue(base + "/customers/" + customerId);
+	}
 
 	@PostConstruct
 	public void init() {
@@ -202,7 +234,7 @@ public class CustomerController {
             // encode the file settings, md5sum is removed
             String s = new String(Base64.getEncoder().encode(filecontent.replace(md5sum, "").getBytes()));
             // setting the new cookie
-            httpResponse.setHeader("Cookie", "settings=" + s + "," + md5sum);
+            httpResponse.setHeader("Cookie", sanitizeHeaderValue("settings=" + s + "," + md5sum));
             return;
           }
         }
@@ -238,17 +270,40 @@ public class CustomerController {
     // Check md5sum
     String cookieMD5sum = cookie[1];
     String calcMD5Sum = DigestUtils.md5Hex(base64txt);
-	if(!cookieMD5sum.equals(calcMD5Sum))
+	if(!MessageDigest.isEqual(
+        cookieMD5sum.getBytes(StandardCharsets.UTF_8),
+        calcMD5Sum.getBytes(StandardCharsets.UTF_8)))
     {
       httpResponse.getOutputStream().println("Wrong md5");
       throw new Exception("Invalid MD5");
+    }
+
+    // Strict charset/length allowlist before decoding untrusted Base64
+    if (base64txt.length() > MAX_SETTINGS_BASE64_LENGTH
+        || base64txt.length() % 4 != 0
+        || !STRICT_BASE64.matcher(base64txt).matches()) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
     }
 
     // Now we can store on filesystem
     String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");
-	  File file = new File(cpr.getPath()+settings[0]);
+    // Canonicalize and confine the untrusted filename to the base directory
+    Path baseDir = Paths.get(cpr.getPath()).toAbsolutePath().normalize();
+    Path target;
+    try {
+      target = baseDir.resolve(settings[0]).normalize();
+    } catch (InvalidPathException e) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
+    }
+    if (!target.startsWith(baseDir) || target.equals(baseDir)) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
+    }
+    File file = target.toFile();
     if(!file.exists()) {
       file.getParentFile().mkdirs();
     }
@@ -300,10 +355,9 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId()));
+    httpResponse.setHeader("Location", customerLocation(request.getContextPath(), customer1.getId()));
 
-    return customer1.toString().toLowerCase().replace("script","");
+    return HtmlUtils.htmlEscape(customer1.toString());
   }
 
 	/**
@@ -346,8 +400,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId()));
+		httpResponse.setHeader("Location", customerLocation(request.getContextPath(), customer.getId()));
 
 		return createdcustomer;
 	}

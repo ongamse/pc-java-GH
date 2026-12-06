@@ -4,10 +4,14 @@ import io.shiftleft.model.AuthToken;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InvalidClassException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.io.ObjectStreamClass;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.regex.Pattern;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -25,19 +29,49 @@ import org.springframework.web.bind.annotation.RequestMethod;
  */
 @Controller
 public class AdminController {
+  private static final int MAX_AUTH_BASE64_LENGTH = 8192;
+  private static final Pattern STRICT_BASE64 = Pattern.compile("^[A-Za-z0-9+/]*={0,2}$");
+
   private String fail = "redirect:/";
 
   // helper
   private boolean isAdmin(String auth)
   {
+    // Strict charset/length allowlist before decoding untrusted Base64
+    if (auth == null
+        || auth.length() > MAX_AUTH_BASE64_LENGTH
+        || auth.length() % 4 != 0
+        || !STRICT_BASE64.matcher(auth).matches()) {
+      return false;
+    }
     try {
       ByteArrayInputStream bis = new ByteArrayInputStream(Base64.getDecoder().decode(auth));
-      ObjectInputStream objectInputStream = new ObjectInputStream(bis);
-      Object authToken = objectInputStream.readObject();
-      return ((AuthToken) authToken).isAdmin();
+      try (ObjectInputStream objectInputStream = new AuthTokenObjectInputStream(bis)) {
+        Object authToken = objectInputStream.readObject();
+        return ((AuthToken) authToken).isAdmin();
+      }
     } catch (Exception ex) {
       System.out.println(" cookie cannot be deserialized: "+ex.getMessage());
       return false;
+    }
+  }
+
+  /**
+   * ObjectInputStream that only resolves the AuthToken class; any other class
+   * in the stream is rejected before it is instantiated.
+   */
+  private static final class AuthTokenObjectInputStream extends ObjectInputStream {
+    AuthTokenObjectInputStream(InputStream in) throws IOException {
+      super(in);
+    }
+
+    @Override
+    protected Class<?> resolveClass(ObjectStreamClass desc)
+        throws IOException, ClassNotFoundException {
+      if (!AuthToken.class.getName().equals(desc.getName())) {
+        throw new InvalidClassException(desc.getName(), "Unauthorized deserialization attempt");
+      }
+      return super.resolveClass(desc);
     }
   }
 
