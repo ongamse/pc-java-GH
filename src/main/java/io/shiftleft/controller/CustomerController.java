@@ -87,6 +87,17 @@ public class CustomerController {
 	private static final Pattern STRICT_BASE64 =
 			Pattern.compile("^[A-Za-z0-9+/]*={0,2}$");
 
+	private static final Pattern HEADER_UNSAFE_CHARS =
+			Pattern.compile("[\\p{Cntrl}\\u0085\\u2028\\u2029]");
+
+	/**
+	 * Removes CR/LF and other control characters from a value that is placed
+	 * in an HTTP response header, preventing header injection / response splitting.
+	 */
+	private static String sanitizeHeaderValue(String value) {
+		return HEADER_UNSAFE_CHARS.matcher(value).replaceAll("");
+	}
+
 	@PostConstruct
 	public void init() {
 		log.info("Start Loading SalesForce Properties");
@@ -209,7 +220,7 @@ public class CustomerController {
             // encode the file settings, md5sum is removed
             String s = new String(Base64.getEncoder().encode(filecontent.replace(md5sum, "").getBytes()));
             // setting the new cookie
-            httpResponse.setHeader("Cookie", "settings=" + s + "," + md5sum);
+            httpResponse.setHeader("Cookie", sanitizeHeaderValue("settings=" + s + "," + md5sum));
             return;
           }
         }
@@ -330,8 +341,8 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId()));
+    httpResponse.setHeader("Location", sanitizeHeaderValue(String.format("%s/customers/%s",
+                           request.getContextPath(), customer1.getId())));
 
     return HtmlUtils.htmlEscape(customer1.toString());
   }
@@ -377,7 +388,7 @@ public class CustomerController {
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
 		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId()));
+				sanitizeHeaderValue(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
 
 		return createdcustomer;
 	}
