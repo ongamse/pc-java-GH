@@ -98,6 +98,20 @@ public class CustomerController {
 		return HEADER_UNSAFE_CHARS.matcher(value).replaceAll("");
 	}
 
+	// Same-origin context path: zero or more "/segment" parts, never "//" or a scheme/host.
+	private static final Pattern SAFE_CONTEXT_PATH =
+			Pattern.compile("^(/[A-Za-z0-9._~-]+)*$");
+
+	/**
+	 * Builds a same-origin relative Location value for a customer. The context path
+	 * is only used when it is a plain path; otherwise it falls back to the root.
+	 */
+	private static String customerLocation(String contextPath, long customerId) {
+		String base = (contextPath != null && SAFE_CONTEXT_PATH.matcher(contextPath).matches())
+				? contextPath : "";
+		return sanitizeHeaderValue(base + "/customers/" + customerId);
+	}
+
 	@PostConstruct
 	public void init() {
 		log.info("Start Loading SalesForce Properties");
@@ -341,8 +355,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", sanitizeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", customerLocation(request.getContextPath(), customer1.getId()));
 
     return HtmlUtils.htmlEscape(customer1.toString());
   }
@@ -387,8 +400,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				sanitizeHeaderValue(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+		httpResponse.setHeader("Location", customerLocation(request.getContextPath(), customer.getId()));
 
 		return createdcustomer;
 	}
