@@ -227,6 +227,21 @@ public class CustomerController {
     return value;
   }
 
+  /**
+   * Fail closed unless the redirect target is a relative, same-application path: it must start
+   * with a single '/', and must not be protocol-relative ("//host"), contain a backslash, a
+   * scheme/authority marker, or any control character.
+   */
+  static String requireSameAppRedirectPath(String location) {
+    requireSafeHeaderValue(location);
+    if (location.isEmpty() || location.charAt(0) != '/' || location.startsWith("//")
+        || location.indexOf('\\') >= 0 || location.contains("://")
+        || location.contains("/\\") || location.indexOf(' ') >= 0) {
+      throw new IllegalArgumentException("Invalid redirect location");
+    }
+    return location;
+  }
+
   private static final int MAX_BASE64_INPUT_LENGTH = 8192;
 
   /**
@@ -358,7 +373,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", requireSafeHeaderValue(String.format("%s/customers/%s",
+    httpResponse.setHeader("Location", requireSameAppRedirectPath(String.format("%s/customers/%s",
                            request.getContextPath(), customer1.getId())));
 
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
@@ -404,7 +419,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location", requireSafeHeaderValue(
+		httpResponse.setHeader("Location", requireSameAppRedirectPath(
 				String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
 
 		return createdcustomer;
