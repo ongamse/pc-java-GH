@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -202,12 +203,72 @@ public class CustomerController {
             // encode the file settings, md5sum is removed
             String s = new String(Base64.getEncoder().encode(filecontent.replace(md5sum, "").getBytes()));
             // setting the new cookie
-            httpResponse.setHeader("Cookie", "settings=" + s + "," + md5sum);
+            httpResponse.setHeader("Cookie", requireSafeHeaderValue("settings=" + s + "," + md5sum));
             return;
           }
         }
       }
 
+
+  /**
+   * Fail closed if a value destined for an HTTP response header contains CR, LF or other
+   * control characters (prevents response splitting / header injection).
+   */
+  static String requireSafeHeaderValue(String value) {
+    if (value == null) {
+      throw new IllegalArgumentException("Invalid header value");
+    }
+    for (int i = 0; i < value.length(); i++) {
+      char c = value.charAt(i);
+      if ((c < 0x20 && c != '\t') || c == 0x7f) {
+        throw new IllegalArgumentException("Invalid header value");
+      }
+    }
+    return value;
+  }
+
+  /**
+   * Fail closed unless the redirect target is a relative, same-application path: it must start
+   * with a single '/', and must not be protocol-relative ("//host"), contain a backslash, a
+   * scheme/authority marker, or any control character.
+   */
+  static String requireSameAppRedirectPath(String location) {
+    requireSafeHeaderValue(location);
+    if (location.isEmpty() || location.charAt(0) != '/' || location.startsWith("//")
+        || location.indexOf('\\') >= 0 || location.contains("://")
+        || location.contains("/\\") || location.indexOf(' ') >= 0) {
+      throw new IllegalArgumentException("Invalid redirect location");
+    }
+    return location;
+  }
+
+  private static final int MAX_BASE64_INPUT_LENGTH = 8192;
+
+  /**
+   * Bound the length and check the standard Base64 alphabet/padding before decoding untrusted data.
+   */
+  private static boolean isSafeBase64(String s) {
+    if (s == null || s.length() > MAX_BASE64_INPUT_LENGTH) {
+      return false;
+    }
+    int len = s.length();
+    int padding = 0;
+    for (int i = 0; i < len; i++) {
+      char c = s.charAt(i);
+      if (c == '=') {
+        padding++;
+        if (padding > 2) {
+          return false;
+        }
+      } else if (padding > 0) {
+        return false;
+      } else if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+          || c == '+' || c == '/')) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   /**
    * Saves the preferences (screen resolution, language..) on the filesystem
@@ -238,17 +299,29 @@ public class CustomerController {
     // Check md5sum
     String cookieMD5sum = cookie[1];
     String calcMD5Sum = DigestUtils.md5Hex(base64txt);
-	if(!cookieMD5sum.equals(calcMD5Sum))
+	if(!MessageDigest.isEqual(cookieMD5sum.getBytes(StandardCharsets.UTF_8),
+        calcMD5Sum.getBytes(StandardCharsets.UTF_8)))
     {
       httpResponse.getOutputStream().println("Wrong md5");
       throw new Exception("Invalid MD5");
     }
 
     // Now we can store on filesystem
+    if (!isSafeBase64(base64txt)) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
+    }
     String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");
-	  File file = new File(cpr.getPath()+settings[0]);
+    // Resolve the target under the base directory and reject anything that escapes it
+    Path baseDir = Paths.get(cpr.getPath()).toAbsolutePath().normalize();
+    Path target = new File(baseDir.toFile(), settings[0]).toPath().toAbsolutePath().normalize();
+    if (!target.startsWith(baseDir) || target.equals(baseDir)) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
+    }
+    File file = target.toFile();
     if(!file.exists()) {
       file.getParentFile().mkdirs();
     }
@@ -300,10 +373,10 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId()));
+    httpResponse.setHeader("Location", requireSameAppRedirectPath(String.format("%s/customers/%s",
+                           request.getContextPath(), customer1.getId())));
 
-    return customer1.toString().toLowerCase().replace("script","");
+    return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
 
 	/**
@@ -346,8 +419,8 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId()));
+		httpResponse.setHeader("Location", requireSameAppRedirectPath(
+				String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
 
 		return createdcustomer;
 	}
