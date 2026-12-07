@@ -209,6 +209,34 @@ public class CustomerController {
       }
 
 
+  private static final int MAX_BASE64_INPUT_LENGTH = 8192;
+
+  /**
+   * Bound the length and check the standard Base64 alphabet/padding before decoding untrusted data.
+   */
+  private static boolean isSafeBase64(String s) {
+    if (s == null || s.length() > MAX_BASE64_INPUT_LENGTH) {
+      return false;
+    }
+    int len = s.length();
+    int padding = 0;
+    for (int i = 0; i < len; i++) {
+      char c = s.charAt(i);
+      if (c == '=') {
+        padding++;
+        if (padding > 2) {
+          return false;
+        }
+      } else if (padding > 0) {
+        return false;
+      } else if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+          || c == '+' || c == '/')) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /**
    * Saves the preferences (screen resolution, language..) on the filesystem
    *
@@ -245,6 +273,10 @@ public class CustomerController {
     }
 
     // Now we can store on filesystem
+    if (!isSafeBase64(base64txt)) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
+    }
     String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");

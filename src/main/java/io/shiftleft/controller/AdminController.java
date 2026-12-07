@@ -27,10 +27,38 @@ import org.springframework.web.bind.annotation.RequestMethod;
 public class AdminController {
   private String fail = "redirect:/";
 
+  private static final int MAX_BASE64_INPUT_LENGTH = 8192;
+
+  // Bound the length and check the standard Base64 alphabet/padding before decoding untrusted data.
+  private static boolean isSafeBase64(String s) {
+    if (s == null || s.length() > MAX_BASE64_INPUT_LENGTH) {
+      return false;
+    }
+    int padding = 0;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c == '=') {
+        padding++;
+        if (padding > 2) {
+          return false;
+        }
+      } else if (padding > 0) {
+        return false;
+      } else if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+          || c == '+' || c == '/')) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   // helper
   private boolean isAdmin(String auth)
   {
     try {
+      if (!isSafeBase64(auth)) {
+        return false;
+      }
       ByteArrayInputStream bis = new ByteArrayInputStream(Base64.getDecoder().decode(auth));
       ObjectInputStream objectInputStream = new ObjectInputStream(bis);
       Object authToken = objectInputStream.readObject();
