@@ -6,6 +6,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.util.HtmlUtils;
 
 
 /**
@@ -18,6 +19,6 @@ public class SearchController {
   public String doGetSearch(@RequestParam String foo, HttpServletResponse response, HttpServletRequest request) {
     // The search term is treated strictly as literal data and is never evaluated as an expression.
     java.lang.Object message = foo;
-    return message.toString();
+    return HtmlUtils.htmlEscape(message.toString());
   }
 }
