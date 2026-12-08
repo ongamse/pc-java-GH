@@ -1,5 +1,6 @@
 package io.shiftleft.controller;
 
+import io.shiftleft.exception.ForbiddenRequestException;
 import io.shiftleft.model.AuthToken;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -8,6 +9,8 @@ import java.security.SecureRandom;
 import java.util.Base64;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpSession;
 
 /**
  * Creates and verifies the "auth" cookie value. The value is a plain-text role
@@ -62,6 +65,19 @@ final class AuthCookie {
     String payload = Integer.toString(token.getRole());
     String value = payload + ":" + toHex(sign(payload));
     return Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8));
+  }
+
+  /**
+   * Authorization guard for endpoints that load records by a client supplied id. The caller
+   * must hold a session established by /admin/login whose auth value is a validly signed
+   * admin cookie; otherwise a ForbiddenRequestException (HTTP 403) is thrown (fail closed).
+   */
+  static void requireAdminSession(HttpServletRequest request) {
+    HttpSession session = request.getSession(false);
+    Object auth = session == null ? null : session.getAttribute("auth");
+    if (auth == null || !isAdmin(auth.toString())) {
+      throw new ForbiddenRequestException();
+    }
   }
 
   /**
