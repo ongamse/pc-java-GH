@@ -80,6 +80,9 @@ public class CustomerController {
 	
 	private static Logger log = LoggerFactory.getLogger(CustomerController.class);
 
+	// upper bound for the base64 settings cookie value (cookies are limited to a few KB)
+	private static final int MAX_SETTINGS_BASE64_LENGTH = 8192;
+
 	@PostConstruct
 	public void init() {
 		log.info("Start Loading SalesForce Properties");
@@ -245,7 +248,7 @@ public class CustomerController {
     }
 
     // Now we can store on filesystem
-    String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
+    String[] settings = new String(SafeBase64.decode(base64txt, MAX_SETTINGS_BASE64_LENGTH)).split(",");
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");
 	  File file = new File(cpr.getPath()+settings[0]);

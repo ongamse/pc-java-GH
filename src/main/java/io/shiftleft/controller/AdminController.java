@@ -27,11 +27,14 @@ import org.springframework.web.bind.annotation.RequestMethod;
 public class AdminController {
   private String fail = "redirect:/";
 
+  // upper bound for the base64 auth cookie value (cookies are limited to a few KB)
+  private static final int MAX_AUTH_BASE64_LENGTH = 4096;
+
   // helper
   private boolean isAdmin(String auth)
   {
     try {
-      ByteArrayInputStream bis = new ByteArrayInputStream(Base64.getDecoder().decode(auth));
+      ByteArrayInputStream bis = new ByteArrayInputStream(SafeBase64.decode(auth, MAX_AUTH_BASE64_LENGTH));
       ObjectInputStream objectInputStream = new ObjectInputStream(bis);
       Object authToken = objectInputStream.readObject();
       return ((AuthToken) authToken).isAdmin();
