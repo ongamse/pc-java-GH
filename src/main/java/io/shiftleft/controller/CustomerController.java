@@ -23,6 +23,7 @@ import java.util.HashSet;
 import java.util.List;
 
 import java.util.Set;
+import java.util.regex.Pattern;
 import javax.annotation.PostConstruct;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -102,6 +103,21 @@ public class CustomerController {
 			}
 		}
 		return sb.toString();
+	}
+
+	// same-origin context path: zero or more "/segment" parts; rejects "//", backslashes,
+	// schemes ("http:"), "." / ".." segments and anything else that could make the
+	// Location value an absolute or scheme-relative URL (CWE-601)
+	private static final Pattern SAFE_CONTEXT_PATH = Pattern.compile("(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*");
+
+	/**
+	 * Builds the Location header value for a customer as a same-origin relative
+	 * path. The request-derived context path is only used when it is a plain
+	 * path; otherwise it is dropped so the target is never attacker-controlled.
+	 */
+	static String customerLocation(String contextPath, long customerId) {
+		String prefix = (contextPath != null && SAFE_CONTEXT_PATH.matcher(contextPath).matches()) ? contextPath : "";
+		return prefix + "/customers/" + customerId;
 	}
 
 	@PostConstruct
@@ -343,8 +359,8 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", sanitizeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", sanitizeHeaderValue(
+                           customerLocation(request.getContextPath(), customer1.getId())));
 
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
@@ -392,7 +408,7 @@ public class CustomerController {
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
 		httpResponse.setHeader("Location", sanitizeHeaderValue(
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+				customerLocation(request.getContextPath(), customer.getId())));
 
 		return createdcustomer;
 	}
