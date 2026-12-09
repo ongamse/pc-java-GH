@@ -80,6 +80,12 @@ public class CustomerController {
 	
 	private static Logger log = LoggerFactory.getLogger(CustomerController.class);
 
+	private static final int MAX_SETTINGS_B64_LENGTH = 4096;
+	private static final java.util.regex.Pattern BASE64_PATTERN =
+			java.util.regex.Pattern.compile("^[A-Za-z0-9+/]*={0,2}$");
+	private static final java.util.regex.Pattern SAFE_SETTINGS_FILENAME =
+			java.util.regex.Pattern.compile("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$");
+
 	@PostConstruct
 	public void init() {
 		log.info("Start Loading SalesForce Properties");
@@ -245,7 +251,18 @@ public class CustomerController {
     }
 
     // Now we can store on filesystem
-    String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
+    // bound and validate the attacker-controlled payload before/after decoding
+    if (base64txt.length() > MAX_SETTINGS_B64_LENGTH || !BASE64_PATTERN.matcher(base64txt).matches()) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
+    }
+    String[] settings = new String(Base64.getDecoder().decode(base64txt), StandardCharsets.UTF_8).split(",");
+    // the first entry is used as a filename: allowlist it (no path separators / traversal)
+    if (settings.length == 0 || !SAFE_SETTINGS_FILENAME.matcher(settings[0]).matches()
+        || settings[0].contains("..")) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
+    }
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");
 	  File file = new File(cpr.getPath()+settings[0]);
