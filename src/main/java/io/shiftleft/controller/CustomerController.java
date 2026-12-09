@@ -87,6 +87,11 @@ public class CustomerController {
 	private static final java.util.regex.Pattern SAFE_SETTINGS_FILENAME =
 			java.util.regex.Pattern.compile("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$");
 
+	private static final java.util.regex.Pattern SAFE_CONTEXT_PATH =
+			java.util.regex.Pattern.compile("^(/[A-Za-z0-9_~][A-Za-z0-9_~.-]*)*$");
+	private static final java.util.regex.Pattern SAFE_LOCATION_ID =
+			java.util.regex.Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
+
 	@PostConstruct
 	public void init() {
 		log.info("Start Loading SalesForce Properties");
@@ -323,8 +328,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", safeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", customerLocation(request.getContextPath(), customer1.getId()));
 
     // contextual HTML encoding of attacker-controlled fields echoed in the response body
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
@@ -372,8 +376,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				safeHeaderValue(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+		httpResponse.setHeader("Location", customerLocation(request.getContextPath(), customer.getId()));
 
 		return createdcustomer;
 	}
@@ -423,6 +426,20 @@ public class CustomerController {
 	 * application is the admin role stored in the session (see AdminController).
 	 * Fail closed with 403 when the caller is not an authenticated admin.
 	 */
+	private static String customerLocation(String contextPath, Object customerId) {
+		String ctx = contextPath == null ? "" : contextPath;
+		String id = String.valueOf(customerId);
+		// same-origin relative path only: no scheme, no host, no "//", no backslash
+		if (!SAFE_CONTEXT_PATH.matcher(ctx).matches() || !SAFE_LOCATION_ID.matcher(id).matches()) {
+			throw new InvalidCustomerRequestException();
+		}
+		String location = ctx + "/customers/" + id;
+		if (!location.startsWith("/") || location.startsWith("//")) {
+			throw new InvalidCustomerRequestException();
+		}
+		return safeHeaderValue(location);
+	}
+
 	private static String safeHeaderValue(String value) {
 		if (value == null) {
 			throw new InvalidCustomerRequestException();
