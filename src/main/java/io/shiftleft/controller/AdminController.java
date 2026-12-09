@@ -7,6 +7,7 @@ import java.util.Base64;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import javax.servlet.http.HttpSession;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Controller;
 import org.springframework.util.FileCopyUtils;
@@ -14,6 +15,8 @@ import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.WebRequest;
 
 
 /**
@@ -25,7 +28,24 @@ public class AdminController {
   private static final int MAX_AUTH_B64_LENGTH = 4096;
 
   // helper
-  private boolean isAdmin(String auth)
+  static boolean isAdminSession(HttpServletRequest request)
+  {
+    // never create a session just to check authorization; fail closed
+    HttpSession session = request.getSession(false);
+    if (session == null || session.getAttribute("auth") == null) {
+      return false;
+    }
+    return isAdmin(session.getAttribute("auth").toString());
+  }
+
+  static boolean isAdminSession(WebRequest request)
+  {
+    // session scope lookup does not create a new session; fail closed
+    Object auth = request.getAttribute("auth", RequestAttributes.SCOPE_SESSION);
+    return auth != null && isAdmin(auth.toString());
+  }
+
+  static boolean isAdmin(String auth)
   {
     try {
       // bound the attacker-controlled cookie before decoding

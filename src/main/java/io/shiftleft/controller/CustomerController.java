@@ -56,6 +56,7 @@ import com.ulisesbocchio.jasyptspringboot.annotation.EnableEncryptableProperties
 
 import io.shiftleft.data.DataLoader;
 import io.shiftleft.exception.CustomerNotFoundException;
+import io.shiftleft.exception.ForbiddenRequestException;
 import io.shiftleft.exception.InvalidCustomerRequestException;
 import io.shiftleft.model.Customer;
 import io.shiftleft.repository.CustomerRepository;
@@ -116,7 +117,9 @@ public class CustomerController {
 	 * @return retrieved customer
 	 */
 	@RequestMapping(value = "/customers/{customerId}", method = RequestMethod.GET)
-	public Customer getCustomer(@PathVariable("customerId") Long customerId) {
+	public Customer getCustomer(@PathVariable("customerId") Long customerId, WebRequest webRequest) {
+
+		requireAuthorized(webRequest);
 
 		/* validate customer Id parameter */
       if (null == customerId) {
@@ -308,6 +311,8 @@ public class CustomerController {
                       HttpServletResponse httpResponse,
                      WebRequest request) throws IOException{
 
+    requireAuthorized(request);
+
     // empty for now, because we debug
     Set<Account> accounts1 = new HashSet<Account>();
     //dateofbirth example -> "1982-01-10"
@@ -362,6 +367,8 @@ public class CustomerController {
 	public Customer createCustomer(@RequestParam Customer customer, HttpServletResponse httpResponse,
 								   WebRequest request) {
 
+		requireAuthorized(request);
+
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
@@ -379,7 +386,9 @@ public class CustomerController {
 	 */
 	@RequestMapping(value = { "/customers/{customerId}" }, method = { RequestMethod.PUT })
 	public void updateCustomer(@RequestBody Customer customer, @PathVariable("customerId") Long customerId,
-			HttpServletResponse httpResponse) {
+			HttpServletResponse httpResponse, WebRequest webRequest) {
+
+		requireAuthorized(webRequest);
 
 		if (!customerRepository.exists(customerId)) {
 			httpResponse.setStatus(HttpStatus.NOT_FOUND.value());
@@ -397,13 +406,27 @@ public class CustomerController {
 	 *            the customer id
 	 */
 	@RequestMapping(value = "/customers/{customerId}", method = RequestMethod.DELETE)
-	public void removeCustomer(@PathVariable("customerId") Long customerId, HttpServletResponse httpResponse) {
+	public void removeCustomer(@PathVariable("customerId") Long customerId, HttpServletResponse httpResponse,
+			WebRequest webRequest) {
+
+		requireAuthorized(webRequest);
 
 		if (customerRepository.exists(customerId)) {
 			customerRepository.delete(customerId);
 		}
 
 		httpResponse.setStatus(HttpStatus.NO_CONTENT.value());
+	}
+
+	/**
+	 * Customer records carry no owner; the only authorization mechanism in this
+	 * application is the admin role stored in the session (see AdminController).
+	 * Fail closed with 403 when the caller is not an authenticated admin.
+	 */
+	private void requireAuthorized(WebRequest request) {
+		if (!AdminController.isAdminSession(request)) {
+			throw new ForbiddenRequestException();
+		}
 	}
 
 }

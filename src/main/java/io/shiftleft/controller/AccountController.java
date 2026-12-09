@@ -1,6 +1,8 @@
 package io.shiftleft.controller;
 
 import io.shiftleft.data.DataLoader;
+import io.shiftleft.exception.CustomerNotFoundException;
+import io.shiftleft.exception.ForbiddenRequestException;
 import io.shiftleft.model.Account;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -39,14 +41,17 @@ public class AccountController {
     }
 
     @GetMapping("/account/{accountId}")
-    public Account getAccount(@PathVariable long accountId) {
+    public Account getAccount(@PathVariable long accountId, HttpServletRequest request) {
+        requireAuthorized(request);
         log.info("Account Data is {}", this.accountRepository.findOne(1l).toString());
-        return this.accountRepository.findOne(accountId);
+        return findAccountOrFail(accountId);
     }
 
     @PostMapping("/account/{accountId}/deposit")
-    public Account depositIntoAccount(@RequestParam double amount, @PathVariable long accountId) {
-        Account account = this.accountRepository.findOne(accountId);
+    public Account depositIntoAccount(@RequestParam double amount, @PathVariable long accountId,
+            HttpServletRequest request) {
+        requireAuthorized(request);
+        Account account = findAccountOrFail(accountId);
         log.info("Account Data is {}", account.toString());
         account.deposit(amount);
         this.accountRepository.save(account);
@@ -54,8 +59,10 @@ public class AccountController {
     }
 
     @PostMapping("/account/{accountId}/withdraw")
-    public Account withdrawFromAccount(@RequestParam double amount, @PathVariable long accountId) {
-        Account account = this.accountRepository.findOne(accountId);
+    public Account withdrawFromAccount(@RequestParam double amount, @PathVariable long accountId,
+            HttpServletRequest request) {
+        requireAuthorized(request);
+        Account account = findAccountOrFail(accountId);
         account.withdraw(amount);
         this.accountRepository.save(account);
         log.info("Account Data is {}", account.toString());
@@ -63,11 +70,32 @@ public class AccountController {
     }
 
     @PostMapping("/account/{accountId}/addInterest")
-    public Account addInterestToAccount(@RequestParam double amount, @PathVariable long accountId) {
-        Account account = this.accountRepository.findOne(accountId);
+    public Account addInterestToAccount(@RequestParam double amount, @PathVariable long accountId,
+            HttpServletRequest request) {
+        requireAuthorized(request);
+        Account account = findAccountOrFail(accountId);
         account.addInterest();
         this.accountRepository.save(account);
         log.info("Account Data is {}", account.toString());
+        return account;
+    }
+
+    /**
+     * Account records carry no owner; the only authorization mechanism in this
+     * application is the admin role stored in the session (see AdminController).
+     * Fail closed with 403 when the caller is not an authenticated admin.
+     */
+    private void requireAuthorized(HttpServletRequest request) {
+        if (!AdminController.isAdminSession(request)) {
+            throw new ForbiddenRequestException();
+        }
+    }
+
+    private Account findAccountOrFail(long accountId) {
+        Account account = this.accountRepository.findOne(accountId);
+        if (account == null) {
+            throw new CustomerNotFoundException();
+        }
         return account;
     }
 
