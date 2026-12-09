@@ -56,6 +56,7 @@ import com.ulisesbocchio.jasyptspringboot.annotation.EnableEncryptableProperties
 
 import io.shiftleft.data.DataLoader;
 import io.shiftleft.exception.CustomerNotFoundException;
+import io.shiftleft.exception.ForbiddenRequestException;
 import io.shiftleft.exception.InvalidCustomerRequestException;
 import io.shiftleft.model.Customer;
 import io.shiftleft.repository.CustomerRepository;
@@ -79,6 +80,17 @@ public class CustomerController {
 	Environment env;
 	
 	private static Logger log = LoggerFactory.getLogger(CustomerController.class);
+
+	private static final int MAX_SETTINGS_B64_LENGTH = 4096;
+	private static final java.util.regex.Pattern BASE64_PATTERN =
+			java.util.regex.Pattern.compile("^[A-Za-z0-9+/]*={0,2}$");
+	private static final java.util.regex.Pattern SAFE_SETTINGS_FILENAME =
+			java.util.regex.Pattern.compile("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$");
+
+	private static final java.util.regex.Pattern SAFE_CONTEXT_PATH =
+			java.util.regex.Pattern.compile("^(/[A-Za-z0-9_~][A-Za-z0-9_~.-]*)*$");
+	private static final java.util.regex.Pattern SAFE_LOCATION_ID =
+			java.util.regex.Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
 
 	@PostConstruct
 	public void init() {
@@ -110,7 +122,9 @@ public class CustomerController {
 	 * @return retrieved customer
 	 */
 	@RequestMapping(value = "/customers/{customerId}", method = RequestMethod.GET)
-	public Customer getCustomer(@PathVariable("customerId") Long customerId) {
+	public Customer getCustomer(@PathVariable("customerId") Long customerId, WebRequest webRequest) {
+
+		requireAuthorized(webRequest);
 
 		/* validate customer Id parameter */
       if (null == customerId) {
@@ -202,7 +216,7 @@ public class CustomerController {
             // encode the file settings, md5sum is removed
             String s = new String(Base64.getEncoder().encode(filecontent.replace(md5sum, "").getBytes()));
             // setting the new cookie
-            httpResponse.setHeader("Cookie", "settings=" + s + "," + md5sum);
+            httpResponse.setHeader("Cookie", safeHeaderValue("settings=" + s + "," + md5sum));
             return;
           }
         }
@@ -238,14 +252,26 @@ public class CustomerController {
     // Check md5sum
     String cookieMD5sum = cookie[1];
     String calcMD5Sum = DigestUtils.md5Hex(base64txt);
-	if(!cookieMD5sum.equals(calcMD5Sum))
+	if(!MessageDigest.isEqual(cookieMD5sum.getBytes(StandardCharsets.UTF_8),
+	    calcMD5Sum.getBytes(StandardCharsets.UTF_8)))
     {
       httpResponse.getOutputStream().println("Wrong md5");
       throw new Exception("Invalid MD5");
     }
 
     // Now we can store on filesystem
-    String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
+    // bound and validate the attacker-controlled payload before/after decoding
+    if (base64txt.length() > MAX_SETTINGS_B64_LENGTH || !BASE64_PATTERN.matcher(base64txt).matches()) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
+    }
+    String[] settings = new String(Base64.getDecoder().decode(base64txt), StandardCharsets.UTF_8).split(",");
+    // the first entry is used as a filename: allowlist it (no path separators / traversal)
+    if (settings.length == 0 || !SAFE_SETTINGS_FILENAME.matcher(settings[0]).matches()
+        || settings[0].contains("..")) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
+    }
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");
 	  File file = new File(cpr.getPath()+settings[0]);
@@ -290,6 +316,8 @@ public class CustomerController {
                       HttpServletResponse httpResponse,
                      WebRequest request) throws IOException{
 
+    requireAuthorized(request);
+
     // empty for now, because we debug
     Set<Account> accounts1 = new HashSet<Account>();
     //dateofbirth example -> "1982-01-10"
@@ -300,10 +328,10 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId()));
+    httpResponse.setHeader("Location", customerLocation(request.getContextPath(), customer1.getId()));
 
-    return customer1.toString().toLowerCase().replace("script","");
+    // contextual HTML encoding of attacker-controlled fields echoed in the response body
+    return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
 
 	/**
@@ -343,11 +371,12 @@ public class CustomerController {
 	public Customer createCustomer(@RequestParam Customer customer, HttpServletResponse httpResponse,
 								   WebRequest request) {
 
+		requireAuthorized(request);
+
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId()));
+		httpResponse.setHeader("Location", customerLocation(request.getContextPath(), customer.getId()));
 
 		return createdcustomer;
 	}
@@ -360,7 +389,9 @@ public class CustomerController {
 	 */
 	@RequestMapping(value = { "/customers/{customerId}" }, method = { RequestMethod.PUT })
 	public void updateCustomer(@RequestBody Customer customer, @PathVariable("customerId") Long customerId,
-			HttpServletResponse httpResponse) {
+			HttpServletResponse httpResponse, WebRequest webRequest) {
+
+		requireAuthorized(webRequest);
 
 		if (!customerRepository.exists(customerId)) {
 			httpResponse.setStatus(HttpStatus.NOT_FOUND.value());
@@ -378,13 +409,55 @@ public class CustomerController {
 	 *            the customer id
 	 */
 	@RequestMapping(value = "/customers/{customerId}", method = RequestMethod.DELETE)
-	public void removeCustomer(@PathVariable("customerId") Long customerId, HttpServletResponse httpResponse) {
+	public void removeCustomer(@PathVariable("customerId") Long customerId, HttpServletResponse httpResponse,
+			WebRequest webRequest) {
+
+		requireAuthorized(webRequest);
 
 		if (customerRepository.exists(customerId)) {
 			customerRepository.delete(customerId);
 		}
 
 		httpResponse.setStatus(HttpStatus.NO_CONTENT.value());
+	}
+
+	/**
+	 * Customer records carry no owner; the only authorization mechanism in this
+	 * application is the admin role stored in the session (see AdminController).
+	 * Fail closed with 403 when the caller is not an authenticated admin.
+	 */
+	private static String customerLocation(String contextPath, Object customerId) {
+		String ctx = contextPath == null ? "" : contextPath;
+		String id = String.valueOf(customerId);
+		// same-origin relative path only: no scheme, no host, no "//", no backslash
+		if (!SAFE_CONTEXT_PATH.matcher(ctx).matches() || !SAFE_LOCATION_ID.matcher(id).matches()) {
+			throw new InvalidCustomerRequestException();
+		}
+		String location = ctx + "/customers/" + id;
+		if (!location.startsWith("/") || location.startsWith("//")) {
+			throw new InvalidCustomerRequestException();
+		}
+		return safeHeaderValue(location);
+	}
+
+	private static String safeHeaderValue(String value) {
+		if (value == null) {
+			throw new InvalidCustomerRequestException();
+		}
+		for (int i = 0; i < value.length(); i++) {
+			char c = value.charAt(i);
+			// reject CR, LF and all other control characters (HTAB is the only legal one)
+			if ((c < 0x20 && c != '\t') || c == 0x7f) {
+				throw new InvalidCustomerRequestException();
+			}
+		}
+		return value;
+	}
+
+	private void requireAuthorized(WebRequest request) {
+		if (!AdminController.isAdminSession(request)) {
+			throw new ForbiddenRequestException();
+		}
 	}
 
 }
