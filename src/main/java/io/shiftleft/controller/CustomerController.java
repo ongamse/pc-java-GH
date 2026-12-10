@@ -180,6 +180,23 @@ public class CustomerController {
       }
 
       /**
+       * Builds a same-origin, path-only Location value for a customer resource.
+       * The context path is accepted only when it is empty or a plain sequence of
+       * safe path segments (never a scheme, host or protocol-relative "//" form);
+       * otherwise it is dropped so the result stays a relative path on this server.
+       * @param contextPath the request context path
+       * @param customerId the server-side customer id
+       * @return a path such as "/customers/42"
+       */
+      private static String customerLocation(String contextPath, long customerId) {
+        String base = "";
+        if (contextPath != null && contextPath.matches("(/[A-Za-z0-9._~-]+)*")) {
+          base = contextPath;
+        }
+        return sanitizeHeaderValue(base + "/customers/" + customerId);
+      }
+
+      /**
        * Check if settings= is present in cookie
        * @param request
        * @return
@@ -330,8 +347,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", sanitizeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", customerLocation(request.getContextPath(), customer1.getId()));
 
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
@@ -377,7 +393,7 @@ public class CustomerController {
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
 		httpResponse.setHeader("Location",
-				sanitizeHeaderValue(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+				customerLocation(request.getContextPath(), customer.getId()));
 
 		return createdcustomer;
 	}
