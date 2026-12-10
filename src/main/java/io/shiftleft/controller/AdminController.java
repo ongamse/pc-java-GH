@@ -1,5 +1,6 @@
 package io.shiftleft.controller;
 
+import io.shiftleft.exception.ForbiddenRequestException;
 import io.shiftleft.model.AuthToken;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -14,6 +15,7 @@ import java.util.Base64;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import javax.servlet.http.HttpSession;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Controller;
 import org.springframework.util.FileCopyUtils;
@@ -49,7 +51,7 @@ public class AdminController {
   }
 
   // helper
-  private boolean isAdmin(String auth)
+  static boolean isAdmin(String auth)
   {
     try {
       ByteArrayInputStream bis = new ByteArrayInputStream(Base64.getDecoder().decode(auth));
@@ -59,6 +61,20 @@ public class AdminController {
     } catch (Exception ex) {
       System.out.println(" cookie cannot be deserialized: "+ex.getMessage());
       return false;
+    }
+  }
+
+  /**
+   * Fail-closed authorization check for object-level endpoints: the session must
+   * carry an "auth" attribute (set at /admin/login) holding an admin AuthToken.
+   * @param request current request
+   * @throws ForbiddenRequestException when there is no admin session
+   */
+  static void requireAdminSession(HttpServletRequest request) {
+    HttpSession session = request.getSession(false);
+    Object auth = (session == null) ? null : session.getAttribute("auth");
+    if (auth == null || !isAdmin(auth.toString())) {
+      throw new ForbiddenRequestException();
     }
   }
 
