@@ -61,6 +61,7 @@ import io.shiftleft.model.Customer;
 import io.shiftleft.repository.CustomerRepository;
 
 import org.springframework.web.util.HtmlUtils;
+import org.springframework.web.util.UriUtils;
 
 /**
  * Customer Controller exposes a series of RESTful endpoints
@@ -173,6 +174,51 @@ public class CustomerController {
       }
 
       /**
+       * Removes CR, LF and all other ISO control characters from a value that is
+       * about to be written into an HTTP header, preventing response splitting.
+       *
+       * @param value untrusted header value
+       * @return the value without control characters
+       */
+      private static String sanitizeHeaderValue(String value) {
+        if (value == null) {
+          return "";
+        }
+        StringBuilder sb = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+          char c = value.charAt(i);
+          if (!Character.isISOControl(c)) {
+            sb.append(c);
+          }
+        }
+        return sb.toString();
+      }
+
+      /**
+       * Builds a same-origin, relative Location value for a customer resource.
+       * Only a single leading "/" path is ever produced (never "//", a scheme or
+       * a host); an unexpected context path falls back to the root and the id is
+       * encoded as a single path segment.
+       *
+       * @param contextPath context path reported by the request
+       * @param customerId id of the customer
+       * @return safe relative redirect target
+       */
+      private static String buildCustomerLocation(String contextPath, Object customerId) {
+        String base = "";
+        if (contextPath != null && contextPath.matches("^(/[A-Za-z0-9._~-]+)+$")) {
+          base = contextPath;
+        }
+        String id;
+        try {
+          id = UriUtils.encodePathSegment(String.valueOf(customerId), "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+          throw new IllegalStateException(e);
+        }
+        return base + "/customers/" + id;
+      }
+
+      /**
        * restores the preferences on the filesystem
        *
        * @param httpResponse
@@ -202,7 +248,7 @@ public class CustomerController {
             // encode the file settings, md5sum is removed
             String s = new String(Base64.getEncoder().encode(filecontent.replace(md5sum, "").getBytes()));
             // setting the new cookie
-            httpResponse.setHeader("Cookie", "settings=" + s + "," + md5sum);
+            httpResponse.setHeader("Cookie", sanitizeHeaderValue("settings=" + s + "," + md5sum));
             return;
           }
         }
@@ -238,17 +284,33 @@ public class CustomerController {
     // Check md5sum
     String cookieMD5sum = cookie[1];
     String calcMD5Sum = DigestUtils.md5Hex(base64txt);
-	if(!cookieMD5sum.equals(calcMD5Sum))
+	if(!MessageDigest.isEqual(
+        cookieMD5sum.getBytes(StandardCharsets.UTF_8),
+        calcMD5Sum.getBytes(StandardCharsets.UTF_8)))
     {
       httpResponse.getOutputStream().println("Wrong md5");
       throw new Exception("Invalid MD5");
+    }
+
+    // validate the untrusted base64 payload (size + alphabet) before decoding
+    if (base64txt.isEmpty() || base64txt.length() > 8192
+        || !base64txt.matches("^[A-Za-z0-9+/]+={0,2}$")) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
     }
 
     // Now we can store on filesystem
     String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");
-	  File file = new File(cpr.getPath()+settings[0]);
+    // canonicalize and confine the target to the settings base directory
+    File baseDir = new File(cpr.getPath()).getCanonicalFile();
+    File file = new File(baseDir, settings[0]).getCanonicalFile();
+    if (settings[0].indexOf('\0') >= 0
+        || !file.getPath().startsWith(baseDir.getPath() + File.separator)) {
+      httpResponse.getOutputStream().println("Invalid settings file");
+      throw new Exception("invalid settings file path");
+    }
     if(!file.exists()) {
       file.getParentFile().mkdirs();
     }
@@ -300,10 +362,10 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId()));
+    httpResponse.setHeader("Location",
+                           sanitizeHeaderValue(buildCustomerLocation(request.getContextPath(), customer1.getId())));
 
-    return customer1.toString().toLowerCase().replace("script","");
+    return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
 
 	/**
@@ -347,7 +409,7 @@ public class CustomerController {
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
 		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId()));
+				sanitizeHeaderValue(buildCustomerLocation(request.getContextPath(), customer.getId())));
 
 		return createdcustomer;
 	}
