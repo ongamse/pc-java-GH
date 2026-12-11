@@ -61,6 +61,7 @@ import io.shiftleft.model.Customer;
 import io.shiftleft.repository.CustomerRepository;
 
 import org.springframework.web.util.HtmlUtils;
+import org.springframework.web.util.UriUtils;
 
 /**
  * Customer Controller exposes a series of RESTful endpoints
@@ -191,6 +192,30 @@ public class CustomerController {
           }
         }
         return sb.toString();
+      }
+
+      /**
+       * Builds a same-origin, relative Location value for a customer resource.
+       * Only a single leading "/" path is ever produced (never "//", a scheme or
+       * a host); an unexpected context path falls back to the root and the id is
+       * encoded as a single path segment.
+       *
+       * @param contextPath context path reported by the request
+       * @param customerId id of the customer
+       * @return safe relative redirect target
+       */
+      private static String buildCustomerLocation(String contextPath, Object customerId) {
+        String base = "";
+        if (contextPath != null && contextPath.matches("^(/[A-Za-z0-9._~-]+)+$")) {
+          base = contextPath;
+        }
+        String id;
+        try {
+          id = UriUtils.encodePathSegment(String.valueOf(customerId), "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+          throw new IllegalStateException(e);
+        }
+        return base + "/customers/" + id;
       }
 
       /**
@@ -337,8 +362,8 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", sanitizeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location",
+                           sanitizeHeaderValue(buildCustomerLocation(request.getContextPath(), customer1.getId())));
 
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
@@ -384,7 +409,7 @@ public class CustomerController {
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
 		httpResponse.setHeader("Location",
-				sanitizeHeaderValue(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+				sanitizeHeaderValue(buildCustomerLocation(request.getContextPath(), customer.getId())));
 
 		return createdcustomer;
 	}
