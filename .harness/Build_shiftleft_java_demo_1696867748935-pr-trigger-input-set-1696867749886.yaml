@@ -1,3 +1,4 @@
+# Note: name/identifier below are public Harness resource identifiers, not credentials.
 inputSet:
   name: Build_shiftleft_java_demo_1696867748935-pr-trigger-input-set
   identifier: Build_shiftleft_java_demo_1696867748935prtriggerinputset
