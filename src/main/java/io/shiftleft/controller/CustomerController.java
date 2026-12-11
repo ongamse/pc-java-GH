@@ -244,6 +244,13 @@ public class CustomerController {
       throw new Exception("Invalid MD5");
     }
 
+    // validate the untrusted base64 payload (size + alphabet) before decoding
+    if (base64txt.isEmpty() || base64txt.length() > 8192
+        || !base64txt.matches("^[A-Za-z0-9+/]+={0,2}$")) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
+    }
+
     // Now we can store on filesystem
     String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
 	// storage will have ClassPathResource as basepath
