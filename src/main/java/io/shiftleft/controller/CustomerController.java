@@ -94,6 +94,13 @@ public class CustomerController {
 		log.info("End Loading SalesForce Properties");
 	}
 
+	/**
+	 * Removes CR/LF (and other control characters) so a value can never split an HTTP header.
+	 */
+	private static String headerSafe(String value) {
+		return value == null ? null : value.replaceAll("[\\p{Cntrl}]", "");
+	}
+
 	private void dispatchEventToSalesForce(String event)
 			throws ClientProtocolException, IOException, AuthenticationException {
 		CloseableHttpClient client = HttpClients.createDefault();
@@ -207,7 +214,7 @@ public class CustomerController {
             // encode the file settings, md5sum is removed
             String s = new String(Base64.getEncoder().encode(filecontent.replace(md5sum, "").getBytes()));
             // setting the new cookie
-            httpResponse.setHeader("Cookie", "settings=" + s + "," + md5sum);
+            httpResponse.setHeader("Cookie", headerSafe("settings=" + s + "," + md5sum));
             return;
           }
         }
@@ -318,8 +325,8 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId()));
+    httpResponse.setHeader("Location", headerSafe(String.format("%s/customers/%s",
+                           request.getContextPath(), customer1.getId())));
 
     // output-encode attacker-controlled fields (ssn, names, ...) since this string is returned as HTML
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
@@ -366,7 +373,7 @@ public class CustomerController {
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
 		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId()));
+				headerSafe(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
 
 		return createdcustomer;
 	}
