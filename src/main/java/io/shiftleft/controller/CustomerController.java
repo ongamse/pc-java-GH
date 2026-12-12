@@ -325,8 +325,8 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", headerSafe(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    // fixed same-origin relative path; the id is a server-generated long, no request data is used
+    httpResponse.setHeader("Location", String.format("/customers/%d", customer1.getId()));
 
     // output-encode attacker-controlled fields (ssn, names, ...) since this string is returned as HTML
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
@@ -372,8 +372,8 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				headerSafe(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+		// fixed same-origin relative path; the id is a server-generated long, no request data is used
+		httpResponse.setHeader("Location", String.format("/customers/%d", createdcustomer.getId()));
 
 		return createdcustomer;
 	}
