@@ -245,6 +245,11 @@ public class CustomerController {
     }
 
     // Now we can store on filesystem
+    // Validate length and charset of the untrusted Base64 before decoding
+    if (base64txt.length() > 8192 || !base64txt.matches("[A-Za-z0-9+/]*={0,2}")) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
+    }
     String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");

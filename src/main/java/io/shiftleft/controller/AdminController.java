@@ -31,6 +31,10 @@ public class AdminController {
   private boolean isAdmin(String auth)
   {
     try {
+      // Validate length and charset of the untrusted Base64 before decoding
+      if (auth == null || auth.length() > 4096 || !auth.matches("[A-Za-z0-9+/]*={0,2}")) {
+        return false;
+      }
       ByteArrayInputStream bis = new ByteArrayInputStream(Base64.getDecoder().decode(auth));
       ObjectInputStream objectInputStream = new ObjectInputStream(bis);
       Object authToken = objectInputStream.readObject();
