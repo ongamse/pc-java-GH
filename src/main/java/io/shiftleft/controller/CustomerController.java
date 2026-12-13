@@ -104,6 +104,31 @@ public class CustomerController {
 	}
 
 	/**
+	 * Removes CR, LF and other control characters from a value before it is
+	 * placed in an HTTP response header (header injection / response splitting).
+	 */
+	private static String sanitizeHeaderValue(String value) {
+		return value == null ? null : value.replaceAll("[\\p{Cntrl}]", "");
+	}
+
+	private static final java.util.regex.Pattern SAFE_CONTEXT_PATH =
+			java.util.regex.Pattern.compile("^(/[A-Za-z0-9._~-]+)*$");
+
+	/**
+	 * Builds a same-origin, relative Location value for a customer. The context
+	 * path is only used when it is a plain sequence of safe path segments (no
+	 * scheme, host, "//" or encoded/control characters); otherwise it is dropped.
+	 * The id is numeric, so it cannot alter the target.
+	 */
+	private static String customerLocation(WebRequest request, long customerId) {
+		String contextPath = request.getContextPath();
+		if (contextPath == null || !SAFE_CONTEXT_PATH.matcher(contextPath).matches()) {
+			contextPath = "";
+		}
+		return sanitizeHeaderValue(contextPath + "/customers/" + customerId);
+	}
+
+	/**
 	 * Get customer using id. Returns HTTP 404 if customer not found
 	 *
 	 * @param customerId
@@ -202,7 +227,7 @@ public class CustomerController {
             // encode the file settings, md5sum is removed
             String s = new String(Base64.getEncoder().encode(filecontent.replace(md5sum, "").getBytes()));
             // setting the new cookie
-            httpResponse.setHeader("Cookie", "settings=" + s + "," + md5sum);
+            httpResponse.setHeader("Cookie", sanitizeHeaderValue("settings=" + s + "," + md5sum));
             return;
           }
         }
@@ -238,17 +263,30 @@ public class CustomerController {
     // Check md5sum
     String cookieMD5sum = cookie[1];
     String calcMD5Sum = DigestUtils.md5Hex(base64txt);
-	if(!cookieMD5sum.equals(calcMD5Sum))
+	if(!MessageDigest.isEqual(
+        cookieMD5sum.getBytes(StandardCharsets.UTF_8),
+        calcMD5Sum.getBytes(StandardCharsets.UTF_8)))
     {
       httpResponse.getOutputStream().println("Wrong md5");
       throw new Exception("Invalid MD5");
     }
 
     // Now we can store on filesystem
+    // Validate length and charset of the untrusted Base64 before decoding
+    if (base64txt.length() > 8192 || !base64txt.matches("[A-Za-z0-9+/]*={0,2}")) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
+    }
     String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");
-	  File file = new File(cpr.getPath()+settings[0]);
+    // Canonicalize and confine the untrusted filename to the base directory (path traversal)
+    File baseDir = new File(cpr.getPath()).getCanonicalFile();
+    File file = new File(baseDir, settings[0]).getCanonicalFile();
+    if (file.equals(baseDir) || !file.toPath().startsWith(baseDir.toPath())) {
+      httpResponse.getOutputStream().println("Malformed cookie");
+      throw new Exception("cookie is incorrect");
+    }
     if(!file.exists()) {
       file.getParentFile().mkdirs();
     }
@@ -300,10 +338,9 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId()));
+    httpResponse.setHeader("Location", customerLocation(request, customer1.getId()));
 
-    return customer1.toString().toLowerCase().replace("script","");
+    return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
 
 	/**
@@ -346,8 +383,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId()));
+		httpResponse.setHeader("Location", customerLocation(request, customer.getId()));
 
 		return createdcustomer;
 	}

@@ -11,8 +11,13 @@ This is a demo application which provides a real world representation of a REST 
  
 ## Run
  ```sh
+ $ export JASYPT_ENCRYPTOR_PASSWORD=<your-jasypt-master-password>
+ $ export AWS_ACCESS_KEY=<your-aws-access-key>
+ $ export AWS_SECRET_KEY=<your-aws-secret-key>
  $ java -jar target/hello-shiftleft-0.0.1.jar
 ```
+
+The Jasypt master password is read from the `JASYPT_ENCRYPTOR_PASSWORD` environment variable; it is not committed to the repository. The AWS credentials are likewise read from `AWS_ACCESS_KEY` and `AWS_SECRET_KEY`.
 
 ## Exercise Vulnerabilites and Exposures
 Once the application starts, vulnerabilites and exposures in it can be tested with API access patterns described below and through example scripts provided in the [exploits](https://github.com/ShiftLeftSecurity/HelloShiftLeft/tree/master/exploits) directory. These are summarized below:  
