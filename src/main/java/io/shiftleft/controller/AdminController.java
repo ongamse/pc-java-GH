@@ -27,11 +27,18 @@ import org.springframework.web.bind.annotation.RequestMethod;
 public class AdminController {
   private String fail = "redirect:/";
 
+  // upper bound for a serialized AuthToken cookie (a real one is well below 200 bytes)
+  private static final int MAX_AUTH_COOKIE_BYTES = 1024;
+
   // helper
   private boolean isAdmin(String auth)
   {
     try {
-      ByteArrayInputStream bis = new ByteArrayInputStream(Base64.getDecoder().decode(auth));
+      byte[] decoded = Base64.getDecoder().decode(auth);
+      if (decoded.length > MAX_AUTH_COOKIE_BYTES) {
+        return false;
+      }
+      ByteArrayInputStream bis = new ByteArrayInputStream(decoded);
       ObjectInputStream objectInputStream = new ObjectInputStream(bis);
       Object authToken = objectInputStream.readObject();
       return ((AuthToken) authToken).isAdmin();
