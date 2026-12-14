@@ -98,6 +98,16 @@ public class CustomerController {
 		return value;
 	}
 
+	/**
+	 * Builds a same-origin, relative Location reference ("customers/{id}") from the numeric
+	 * customer id only. No request-derived host, scheme or context path is used, so the
+	 * redirect target cannot be steered to another origin (CWE-601). Relative to both
+	 * /debug and /customers it resolves to {contextPath}/customers/{id}.
+	 */
+	private static String customerLocation(long customerId) {
+		return "customers/" + customerId;
+	}
+
 	@PostConstruct
 	public void init() {
 		log.info("Start Loading SalesForce Properties");
@@ -329,9 +339,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           requireSafeHeaderValue(request.getContextPath()),
-                           requireSafeHeaderValue(String.valueOf(customer1.getId()))));
+    httpResponse.setHeader("Location", customerLocation(customer1.getId()));
 
     // response is rendered as HTML by clients: encode all attacker-controlled fields (e.g. phoneNumber)
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
@@ -377,9 +385,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", requireSafeHeaderValue(request.getContextPath()),
-						requireSafeHeaderValue(String.valueOf(customer.getId()))));
+		httpResponse.setHeader("Location", customerLocation(createdcustomer.getId()));
 
 		return createdcustomer;
 	}
