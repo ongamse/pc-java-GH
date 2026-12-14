@@ -117,7 +117,7 @@ public class CustomerController {
 	public Customer getCustomer(@PathVariable("customerId") Long customerId) {
 
 		/* validate customer Id parameter */
-      if (null == customerId) {
+      if (null == customerId || customerId <= 0) {
         throw new InvalidCustomerRequestException();
       }
 
@@ -378,6 +378,12 @@ public class CustomerController {
 	public void updateCustomer(@RequestBody Customer customer, @PathVariable("customerId") Long customerId,
 			HttpServletResponse httpResponse) {
 
+		// no authentication context exists: validate the reference and require the body to
+		// target the same record as the path, so a different record cannot be overwritten
+		if (null == customerId || customerId <= 0 || null == customer || customer.getId() != customerId) {
+			throw new InvalidCustomerRequestException();
+		}
+
 		if (!customerRepository.exists(customerId)) {
 			httpResponse.setStatus(HttpStatus.NOT_FOUND.value());
 		} else {
@@ -395,6 +401,10 @@ public class CustomerController {
 	 */
 	@RequestMapping(value = "/customers/{customerId}", method = RequestMethod.DELETE)
 	public void removeCustomer(@PathVariable("customerId") Long customerId, HttpServletResponse httpResponse) {
+
+		if (null == customerId || customerId <= 0) {
+			throw new InvalidCustomerRequestException();
+		}
 
 		if (customerRepository.exists(customerId)) {
 			customerRepository.delete(customerId);
