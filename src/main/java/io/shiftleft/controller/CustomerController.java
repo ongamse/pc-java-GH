@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.List;
 
 import java.util.Set;
+import java.util.regex.Pattern;
 import javax.annotation.PostConstruct;
 import javax.servlet.http.HttpServletResponse;
 import org.apache.commons.codec.digest.DigestUtils;
@@ -80,6 +81,33 @@ public class CustomerController {
 	
 	private static Logger log = LoggerFactory.getLogger(CustomerController.class);
 
+	// plain file name: starts with alphanumeric, then alphanumerics, '.', '_' or '-'; no ".." sequences
+	private static final Pattern SAFE_SETTINGS_FILENAME = Pattern.compile("^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$");
+
+	// CR, LF and other control characters (except horizontal tab) must never reach a response header (CWE-113)
+	private static final Pattern HEADER_UNSAFE_CHARS = Pattern.compile("[\\x00-\\x08\\x0A-\\x1F\\x7F]");
+
+	/**
+	 * Returns the value unchanged when it is safe to use in an HTTP response header,
+	 * otherwise fails closed with an exception.
+	 */
+	private static String requireSafeHeaderValue(String value) {
+		if (value == null || HEADER_UNSAFE_CHARS.matcher(value).find()) {
+			throw new IllegalArgumentException("Illegal characters in HTTP header value");
+		}
+		return value;
+	}
+
+	/**
+	 * Builds a same-origin, relative Location reference ("customers/{id}") from the numeric
+	 * customer id only. No request-derived host, scheme or context path is used, so the
+	 * redirect target cannot be steered to another origin (CWE-601). Relative to both
+	 * /debug and /customers it resolves to {contextPath}/customers/{id}.
+	 */
+	private static String customerLocation(long customerId) {
+		return "customers/" + customerId;
+	}
+
 	@PostConstruct
 	public void init() {
 		log.info("Start Loading SalesForce Properties");
@@ -113,7 +141,7 @@ public class CustomerController {
 	public Customer getCustomer(@PathVariable("customerId") Long customerId) {
 
 		/* validate customer Id parameter */
-      if (null == customerId) {
+      if (null == customerId || customerId <= 0) {
         throw new InvalidCustomerRequestException();
       }
 
@@ -202,7 +230,7 @@ public class CustomerController {
             // encode the file settings, md5sum is removed
             String s = new String(Base64.getEncoder().encode(filecontent.replace(md5sum, "").getBytes()));
             // setting the new cookie
-            httpResponse.setHeader("Cookie", "settings=" + s + "," + md5sum);
+            httpResponse.setHeader("Cookie", "settings=" + s + "," + requireSafeHeaderValue(md5sum));
             return;
           }
         }
@@ -238,17 +266,28 @@ public class CustomerController {
     // Check md5sum
     String cookieMD5sum = cookie[1];
     String calcMD5Sum = DigestUtils.md5Hex(base64txt);
-	if(!cookieMD5sum.equals(calcMD5Sum))
+	if(!MessageDigest.isEqual(cookieMD5sum.getBytes(StandardCharsets.UTF_8), calcMD5Sum.getBytes(StandardCharsets.UTF_8)))
     {
       httpResponse.getOutputStream().println("Wrong md5");
       throw new Exception("Invalid MD5");
     }
 
     // Now we can store on filesystem
-    String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
+    String[] settings = new String(Base64.getDecoder().decode(base64txt), StandardCharsets.UTF_8).split(",");
+    // the first entry is the filename: allow a plain file name only (no separators / traversal)
+    if (settings.length == 0 || !SAFE_SETTINGS_FILENAME.matcher(settings[0]).matches()) {
+      httpResponse.getOutputStream().println("Invalid settings file name");
+      throw new Exception("Invalid settings file name");
+    }
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");
-	  File file = new File(cpr.getPath()+settings[0]);
+	  File baseDir = new File(cpr.getPath()).getCanonicalFile();
+	  File file = new File(baseDir, settings[0]).getCanonicalFile();
+    // the resolved file must be a direct child of the storage directory
+    if (!baseDir.equals(file.getParentFile())) {
+      httpResponse.getOutputStream().println("Invalid settings file name");
+      throw new Exception("Invalid settings file name");
+    }
     if(!file.exists()) {
       file.getParentFile().mkdirs();
     }
@@ -300,10 +339,10 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId()));
+    httpResponse.setHeader("Location", customerLocation(customer1.getId()));
 
-    return customer1.toString().toLowerCase().replace("script","");
+    // response is rendered as HTML by clients: encode all attacker-controlled fields (e.g. phoneNumber)
+    return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
 
 	/**
@@ -346,8 +385,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId()));
+		httpResponse.setHeader("Location", customerLocation(createdcustomer.getId()));
 
 		return createdcustomer;
 	}
@@ -361,6 +399,12 @@ public class CustomerController {
 	@RequestMapping(value = { "/customers/{customerId}" }, method = { RequestMethod.PUT })
 	public void updateCustomer(@RequestBody Customer customer, @PathVariable("customerId") Long customerId,
 			HttpServletResponse httpResponse) {
+
+		// no authentication context exists: validate the reference and require the body to
+		// target the same record as the path, so a different record cannot be overwritten
+		if (null == customerId || customerId <= 0 || null == customer || customer.getId() != customerId) {
+			throw new InvalidCustomerRequestException();
+		}
 
 		if (!customerRepository.exists(customerId)) {
 			httpResponse.setStatus(HttpStatus.NOT_FOUND.value());
@@ -379,6 +423,10 @@ public class CustomerController {
 	 */
 	@RequestMapping(value = "/customers/{customerId}", method = RequestMethod.DELETE)
 	public void removeCustomer(@PathVariable("customerId") Long customerId, HttpServletResponse httpResponse) {
+
+		if (null == customerId || customerId <= 0) {
+			throw new InvalidCustomerRequestException();
+		}
 
 		if (customerRepository.exists(customerId)) {
 			customerRepository.delete(customerId);

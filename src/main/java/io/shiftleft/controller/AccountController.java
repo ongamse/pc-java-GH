@@ -1,6 +1,8 @@
 package io.shiftleft.controller;
 
 import io.shiftleft.data.DataLoader;
+import io.shiftleft.exception.CustomerNotFoundException;
+import io.shiftleft.exception.InvalidCustomerRequestException;
 import io.shiftleft.model.Account;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -38,15 +40,31 @@ public class AccountController {
         return account;
     }
 
+    /**
+     * The application has no authentication context, so the minimal safe control is applied:
+     * the account reference is validated (positive id only) and the lookup fails closed with
+     * a 404 when no such account exists, instead of dereferencing a null entity.
+     */
+    private Account findAccountOrFail(long accountId) {
+        if (accountId <= 0) {
+            throw new InvalidCustomerRequestException();
+        }
+        Account account = this.accountRepository.findOne(accountId);
+        if (account == null) {
+            throw new CustomerNotFoundException();
+        }
+        return account;
+    }
+
     @GetMapping("/account/{accountId}")
     public Account getAccount(@PathVariable long accountId) {
         log.info("Account Data is {}", this.accountRepository.findOne(1l).toString());
-        return this.accountRepository.findOne(accountId);
+        return findAccountOrFail(accountId);
     }
 
     @PostMapping("/account/{accountId}/deposit")
     public Account depositIntoAccount(@RequestParam double amount, @PathVariable long accountId) {
-        Account account = this.accountRepository.findOne(accountId);
+        Account account = findAccountOrFail(accountId);
         log.info("Account Data is {}", account.toString());
         account.deposit(amount);
         this.accountRepository.save(account);
@@ -55,7 +73,7 @@ public class AccountController {
 
     @PostMapping("/account/{accountId}/withdraw")
     public Account withdrawFromAccount(@RequestParam double amount, @PathVariable long accountId) {
-        Account account = this.accountRepository.findOne(accountId);
+        Account account = findAccountOrFail(accountId);
         account.withdraw(amount);
         this.accountRepository.save(account);
         log.info("Account Data is {}", account.toString());
@@ -64,7 +82,7 @@ public class AccountController {
 
     @PostMapping("/account/{accountId}/addInterest")
     public Account addInterestToAccount(@RequestParam double amount, @PathVariable long accountId) {
-        Account account = this.accountRepository.findOne(accountId);
+        Account account = findAccountOrFail(accountId);
         account.addInterest();
         this.accountRepository.save(account);
         log.info("Account Data is {}", account.toString());
