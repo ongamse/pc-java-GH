@@ -84,6 +84,20 @@ public class CustomerController {
 	// plain file name: starts with alphanumeric, then alphanumerics, '.', '_' or '-'; no ".." sequences
 	private static final Pattern SAFE_SETTINGS_FILENAME = Pattern.compile("^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,127}$");
 
+	// CR, LF and other control characters (except horizontal tab) must never reach a response header (CWE-113)
+	private static final Pattern HEADER_UNSAFE_CHARS = Pattern.compile("[\\x00-\\x08\\x0A-\\x1F\\x7F]");
+
+	/**
+	 * Returns the value unchanged when it is safe to use in an HTTP response header,
+	 * otherwise fails closed with an exception.
+	 */
+	private static String requireSafeHeaderValue(String value) {
+		if (value == null || HEADER_UNSAFE_CHARS.matcher(value).find()) {
+			throw new IllegalArgumentException("Illegal characters in HTTP header value");
+		}
+		return value;
+	}
+
 	@PostConstruct
 	public void init() {
 		log.info("Start Loading SalesForce Properties");
@@ -206,7 +220,7 @@ public class CustomerController {
             // encode the file settings, md5sum is removed
             String s = new String(Base64.getEncoder().encode(filecontent.replace(md5sum, "").getBytes()));
             // setting the new cookie
-            httpResponse.setHeader("Cookie", "settings=" + s + "," + md5sum);
+            httpResponse.setHeader("Cookie", "settings=" + s + "," + requireSafeHeaderValue(md5sum));
             return;
           }
         }
@@ -316,7 +330,8 @@ public class CustomerController {
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
     httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId()));
+                           requireSafeHeaderValue(request.getContextPath()),
+                           requireSafeHeaderValue(String.valueOf(customer1.getId()))));
 
     // response is rendered as HTML by clients: encode all attacker-controlled fields (e.g. phoneNumber)
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
@@ -363,7 +378,8 @@ public class CustomerController {
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
 		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId()));
+				String.format("%s/customers/%s", requireSafeHeaderValue(request.getContextPath()),
+						requireSafeHeaderValue(String.valueOf(customer.getId()))));
 
 		return createdcustomer;
 	}
