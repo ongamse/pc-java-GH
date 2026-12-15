@@ -97,6 +97,25 @@ public class CustomerController {
 		return value == null ? "" : value.replaceAll("[\\r\\n]", "");
 	}
 
+	/**
+	 * Builds a same-origin, relative Location value for a created customer. The
+	 * context path is allowlisted to a plain absolute path ("/app", "/a/b") or
+	 * empty; anything else (scheme, host, "//", backslashes, control characters)
+	 * fails safe to the default of no prefix (CWE-601).
+	 */
+	private static String customerLocation(String contextPath, Object customerId) {
+		String base = "";
+		if (contextPath != null && contextPath.matches("/[A-Za-z0-9_.~-]+(/[A-Za-z0-9_.~-]+)*")
+				&& !contextPath.contains("..")) {
+			base = contextPath;
+		}
+		String id = customerId == null ? "" : customerId.toString();
+		if (!id.matches("[A-Za-z0-9_-]*")) {
+			id = "";
+		}
+		return safeHeaderValue(base + "/customers/" + id);
+	}
+
 	private void dispatchEventToSalesForce(String event)
 			throws ClientProtocolException, IOException, AuthenticationException {
 		CloseableHttpClient client = HttpClients.createDefault();
@@ -320,8 +339,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", safeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", customerLocation(request.getContextPath(), customer1.getId()));
 
     // contextual HTML encoding of the attacker-controlled customer fields echoed in the response
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
@@ -367,8 +385,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				safeHeaderValue(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+		httpResponse.setHeader("Location", customerLocation(request.getContextPath(), customer.getId()));
 
 		return createdcustomer;
 	}
