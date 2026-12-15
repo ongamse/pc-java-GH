@@ -249,7 +249,13 @@ public class CustomerController {
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");
     File baseDir = new File(cpr.getPath()).getCanonicalFile();
-    File file = new File(cpr.getPath()+settings[0]).getCanonicalFile();
+    // allowlist the attacker-controlled file name: no absolute paths, no "..", no odd characters
+    String settingsName = settings[0];
+    if (!settingsName.matches("[A-Za-z0-9_][A-Za-z0-9_./-]*") || settingsName.contains("..")) {
+      httpResponse.getOutputStream().println("Invalid settings file");
+      throw new Exception("Invalid settings file name");
+    }
+    File file = new File(baseDir, settingsName).getCanonicalFile();
     // the attacker-controlled file name must stay inside the settings directory
     if (!file.getPath().startsWith(baseDir.getPath() + File.separator)) {
       httpResponse.getOutputStream().println("Invalid settings file");
