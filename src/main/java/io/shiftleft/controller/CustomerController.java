@@ -98,6 +98,24 @@ public class CustomerController {
 		return value == null ? "" : value.replaceAll("[\\r\\n]", "");
 	}
 
+	/**
+	 * Builds a same-origin relative Location value for a customer resource. The
+	 * prefix comes from server configuration (Spring Boot context path), never from
+	 * the incoming request, so it cannot be used for open redirects (CWE-601).
+	 */
+	private String customerLocation(Object customerId) {
+		String prefix = env.getProperty("server.servlet.context-path", env.getProperty("server.context-path", ""));
+		prefix = stripCrLf(prefix).trim();
+		// only accept a single-rooted path prefix; anything else falls back to root
+		if (prefix.isEmpty() || "/".equals(prefix) || !prefix.startsWith("/") || prefix.startsWith("//")
+				|| prefix.contains("\\") || prefix.contains("://")) {
+			prefix = "";
+		} else if (prefix.endsWith("/")) {
+			prefix = prefix.substring(0, prefix.length() - 1);
+		}
+		return String.format("%s/customers/%s", prefix, stripCrLf(String.valueOf(customerId)));
+	}
+
 	private void dispatchEventToSalesForce(String event)
 			throws ClientProtocolException, IOException, AuthenticationException {
 		CloseableHttpClient client = HttpClients.createDefault();
@@ -315,8 +333,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           stripCrLf(request.getContextPath()), customer1.getId()));
+    httpResponse.setHeader("Location", customerLocation(customer1.getId()));
 
     return HtmlUtils.htmlEscape(customer1.toString());
   }
@@ -361,8 +378,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", stripCrLf(request.getContextPath()), customer.getId()));
+		httpResponse.setHeader("Location", customerLocation(customer.getId()));
 
 		return createdcustomer;
 	}
