@@ -100,6 +100,24 @@ public class CustomerController {
 		return value.replaceAll("[\\p{Cntrl}\\u0085\\u2028\\u2029]", "");
 	}
 
+	private static final java.util.regex.Pattern SAFE_CONTEXT_PATH = java.util.regex.Pattern
+			.compile("^(/[A-Za-z0-9._~-]+)*$");
+
+	/**
+	 * Builds a same-origin, relative Location value for a customer. The context
+	 * path is only used when it is a plain absolute path (no host, scheme,
+	 * protocol-relative "//" prefix or ".." segments); otherwise it fails closed
+	 * to the application root (CWE-601).
+	 */
+	private static String buildCustomerLocation(String contextPath, long customerId) {
+		String base = "";
+		if (contextPath != null && SAFE_CONTEXT_PATH.matcher(contextPath).matches()
+				&& !contextPath.contains("..")) {
+			base = contextPath;
+		}
+		return base + "/customers/" + customerId;
+	}
+
 	private void dispatchEventToSalesForce(String event)
 			throws ClientProtocolException, IOException, AuthenticationException {
 		CloseableHttpClient client = HttpClients.createDefault();
@@ -318,8 +336,8 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", sanitizeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", sanitizeHeaderValue(
+                           buildCustomerLocation(request.getContextPath(), customer1.getId())));
 
     // customer data (e.g. phoneNumber) is attacker controlled: HTML-encode before it is written to the response
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
@@ -366,7 +384,7 @@ public class CustomerController {
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
 		httpResponse.setHeader("Location",
-				sanitizeHeaderValue(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+				sanitizeHeaderValue(buildCustomerLocation(request.getContextPath(), customer.getId())));
 
 		return createdcustomer;
 	}
