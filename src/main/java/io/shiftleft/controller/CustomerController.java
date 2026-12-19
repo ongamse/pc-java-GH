@@ -89,6 +89,43 @@ public class CustomerController {
 		log.info("End Loading SalesForce Properties");
 	}
 
+	/**
+	 * Removes CR, LF and other control characters so that untrusted data cannot
+	 * split an HTTP header (CRLF / response splitting).
+	 */
+	private static String stripHeaderControlChars(String value) {
+		if (value == null) {
+			return null;
+		}
+		return value.replaceAll("[\\p{Cntrl}&&[^\\t]]", "");
+	}
+
+	/**
+	 * Builds the Location header for a created customer. Only a relative,
+	 * same-origin path is ever produced: the context path must be empty or start
+	 * with a single '/' (no '//', no '\', no scheme/host); anything else falls
+	 * back to the safe default of a root-relative path.
+	 */
+	private static String buildCustomerLocation(String contextPath, Object customerId) {
+		String base = stripHeaderControlChars(contextPath == null ? "" : contextPath);
+		boolean safeBase = base.isEmpty()
+				|| (base.startsWith("/") && !base.startsWith("//") && base.indexOf('\\') < 0
+						&& base.indexOf(':') < 0 && !base.contains("://"));
+		if (!safeBase) {
+			base = "";
+		}
+		if (base.endsWith("/")) {
+			base = base.substring(0, base.length() - 1);
+		}
+		String id = String.valueOf(customerId);
+		try {
+			id = java.net.URLEncoder.encode(id, "UTF-8");
+		} catch (java.io.UnsupportedEncodingException e) {
+			id = "";
+		}
+		return stripHeaderControlChars(base + "/customers/" + id);
+	}
+
 	private void dispatchEventToSalesForce(String event)
 			throws ClientProtocolException, IOException, AuthenticationException {
 		CloseableHttpClient client = HttpClients.createDefault();
@@ -202,7 +239,7 @@ public class CustomerController {
             // encode the file settings, md5sum is removed
             String s = new String(Base64.getEncoder().encode(filecontent.replace(md5sum, "").getBytes()));
             // setting the new cookie
-            httpResponse.setHeader("Cookie", "settings=" + s + "," + md5sum);
+            httpResponse.setHeader("Cookie", stripHeaderControlChars("settings=" + s + "," + md5sum));
             return;
           }
         }
@@ -238,7 +275,7 @@ public class CustomerController {
     // Check md5sum
     String cookieMD5sum = cookie[1];
     String calcMD5Sum = DigestUtils.md5Hex(base64txt);
-	if(!cookieMD5sum.equals(calcMD5Sum))
+	if(!MessageDigest.isEqual(cookieMD5sum.getBytes(StandardCharsets.UTF_8), calcMD5Sum.getBytes(StandardCharsets.UTF_8)))
     {
       httpResponse.getOutputStream().println("Wrong md5");
       throw new Exception("Invalid MD5");
@@ -248,7 +285,14 @@ public class CustomerController {
     String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");
-	  File file = new File(cpr.getPath()+settings[0]);
+	  File baseDir = new File(cpr.getPath()).getCanonicalFile();
+	  File file = new File(baseDir, settings[0]).getCanonicalFile();
+    // reject names that escape the storage base directory (path traversal)
+    if (settings[0].indexOf('\0') >= 0 || !file.toPath().startsWith(baseDir.toPath())
+        || file.equals(baseDir)) {
+      httpResponse.getOutputStream().println("Invalid file name");
+      throw new Exception("Invalid settings file name");
+    }
     if(!file.exists()) {
       file.getParentFile().mkdirs();
     }
@@ -300,10 +344,10 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId()));
+    httpResponse.setHeader("Location", buildCustomerLocation(request.getContextPath(), customer1.getId()));
 
-    return customer1.toString().toLowerCase().replace("script","");
+    // HTML-encode the reflected customer data (contextual output encoding for HTML)
+    return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
 
 	/**
@@ -346,8 +390,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId()));
+		httpResponse.setHeader("Location", buildCustomerLocation(request.getContextPath(), customer.getId()));
 
 		return createdcustomer;
 	}
