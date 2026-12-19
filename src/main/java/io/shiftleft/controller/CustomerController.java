@@ -100,6 +100,32 @@ public class CustomerController {
 		return value.replaceAll("[\\p{Cntrl}&&[^\\t]]", "");
 	}
 
+	/**
+	 * Builds the Location header for a created customer. Only a relative,
+	 * same-origin path is ever produced: the context path must be empty or start
+	 * with a single '/' (no '//', no '\', no scheme/host); anything else falls
+	 * back to the safe default of a root-relative path.
+	 */
+	private static String buildCustomerLocation(String contextPath, Object customerId) {
+		String base = stripHeaderControlChars(contextPath == null ? "" : contextPath);
+		boolean safeBase = base.isEmpty()
+				|| (base.startsWith("/") && !base.startsWith("//") && base.indexOf('\\') < 0
+						&& base.indexOf(':') < 0 && !base.contains("://"));
+		if (!safeBase) {
+			base = "";
+		}
+		if (base.endsWith("/")) {
+			base = base.substring(0, base.length() - 1);
+		}
+		String id = String.valueOf(customerId);
+		try {
+			id = java.net.URLEncoder.encode(id, "UTF-8");
+		} catch (java.io.UnsupportedEncodingException e) {
+			id = "";
+		}
+		return stripHeaderControlChars(base + "/customers/" + id);
+	}
+
 	private void dispatchEventToSalesForce(String event)
 			throws ClientProtocolException, IOException, AuthenticationException {
 		CloseableHttpClient client = HttpClients.createDefault();
@@ -318,8 +344,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", stripHeaderControlChars(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", buildCustomerLocation(request.getContextPath(), customer1.getId()));
 
     // HTML-encode the reflected customer data (contextual output encoding for HTML)
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
@@ -365,8 +390,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location", stripHeaderControlChars(
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+		httpResponse.setHeader("Location", buildCustomerLocation(request.getContextPath(), customer.getId()));
 
 		return createdcustomer;
 	}
