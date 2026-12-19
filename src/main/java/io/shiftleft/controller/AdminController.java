@@ -1,11 +1,7 @@
 package io.shiftleft.controller;
 
 import io.shiftleft.model.AuthToken;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.ObjectInputStream;
-import java.io.ObjectOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import javax.servlet.http.Cookie;
@@ -25,20 +21,29 @@ import org.springframework.web.bind.annotation.RequestMethod;
  */
 @Controller
 public class AdminController {
+  private static final String TOKEN_PREFIX = "role:";
   private String fail = "redirect:/";
 
   // helper
   private boolean isAdmin(String auth)
   {
     try {
-      ByteArrayInputStream bis = new ByteArrayInputStream(Base64.getDecoder().decode(auth));
-      ObjectInputStream objectInputStream = new ObjectInputStream(bis);
-      Object authToken = objectInputStream.readObject();
-      return ((AuthToken) authToken).isAdmin();
-    } catch (Exception ex) {
-      System.out.println(" cookie cannot be deserialized: "+ex.getMessage());
+      String decoded = new String(Base64.getDecoder().decode(auth), StandardCharsets.UTF_8);
+      if (!decoded.startsWith(TOKEN_PREFIX)) {
+        return false;
+      }
+      // plain data format (no native Java deserialization of untrusted bytes)
+      int role = Integer.parseInt(decoded.substring(TOKEN_PREFIX.length()));
+      return new AuthToken(role).isAdmin();
+    } catch (IllegalArgumentException ex) {
+      System.out.println(" cookie cannot be parsed: "+ex.getMessage());
       return false;
     }
+  }
+
+  private String encodeToken(AuthToken token) {
+    String raw = TOKEN_PREFIX + token.getRole();
+    return Base64.getEncoder().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
   }
 
   //
@@ -103,10 +108,7 @@ public class AdminController {
       if(pass[1] != null && pass[1].length()>0 && pass[1].equals("shiftleftsecret"))
       {
         AuthToken authToken = new AuthToken(AuthToken.ADMIN);
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        ObjectOutputStream oos = new ObjectOutputStream(bos);
-        oos.writeObject(authToken);
-        String cookieValue = new String(Base64.getEncoder().encode(bos.toByteArray()));
+        String cookieValue = encodeToken(authToken);
         response.addCookie(new Cookie("auth", cookieValue ));
 
         // cookie is lost after redirection
