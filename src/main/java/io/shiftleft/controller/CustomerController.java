@@ -96,6 +96,21 @@ public class CustomerController {
 		return value == null ? null : value.replaceAll("[\\r\\n]", "");
 	}
 
+	/**
+	 * Builds a same-origin, relative Location value for a customer resource (CWE-601).
+	 * The context path must be empty or a plain absolute path ("/app"); anything that could
+	 * turn the value into an external or scheme-relative URL is discarded (fail closed).
+	 */
+	private static String customerLocation(String contextPath, Object customerId) {
+		String base = "";
+		if (contextPath != null && contextPath.matches("/(?!/)[A-Za-z0-9._~/-]*")
+				&& !contextPath.contains("..")) {
+			base = contextPath.endsWith("/") ? contextPath.substring(0, contextPath.length() - 1) : contextPath;
+		}
+		String id = String.valueOf(customerId).replaceAll("[^A-Za-z0-9._~-]", "");
+		return base + "/customers/" + id;
+	}
+
 	private void dispatchEventToSalesForce(String event)
 			throws ClientProtocolException, IOException, AuthenticationException {
 		CloseableHttpClient client = HttpClients.createDefault();
@@ -313,8 +328,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", stripCrLf(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", stripCrLf(customerLocation(request.getContextPath(), customer1.getId())));
 
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase());
   }
@@ -360,7 +374,7 @@ public class CustomerController {
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
 		httpResponse.setHeader("Location",
-				stripCrLf(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+				stripCrLf(customerLocation(request.getContextPath(), customer.getId())));
 
 		return createdcustomer;
 	}
