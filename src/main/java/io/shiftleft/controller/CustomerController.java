@@ -248,7 +248,13 @@ public class CustomerController {
     String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");
-	  File file = new File(cpr.getPath()+settings[0]);
+	  // Canonicalize and make sure the target stays strictly inside the storage base directory
+	  File baseDir = new File(cpr.getPath()).getCanonicalFile();
+	  File file = new File(baseDir, settings[0]).getCanonicalFile();
+	  if (!file.toPath().startsWith(baseDir.toPath()) || file.equals(baseDir)) {
+	    httpResponse.getOutputStream().println("Invalid settings file");
+	    throw new Exception("invalid settings file name");
+	  }
     if(!file.exists()) {
       file.getParentFile().mkdirs();
     }
