@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -248,7 +249,14 @@ public class CustomerController {
     String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");
-	  File file = new File(cpr.getPath()+settings[0]);
+	  Path baseDir = new File(cpr.getPath()).toPath().toAbsolutePath().normalize();
+	  Path target = new File(cpr.getPath()+settings[0]).toPath().toAbsolutePath().normalize();
+	  // reject any filename that escapes the storage directory (path traversal)
+	  if (!target.startsWith(baseDir) || target.equals(baseDir)) {
+	    httpResponse.getOutputStream().println("Invalid filename");
+	    throw new Exception("Invalid filename");
+	  }
+	  File file = target.toFile();
     if(!file.exists()) {
       file.getParentFile().mkdirs();
     }
