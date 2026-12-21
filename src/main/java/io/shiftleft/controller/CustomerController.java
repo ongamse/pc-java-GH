@@ -101,6 +101,20 @@ public class CustomerController {
 		return value.replaceAll("[\\p{Cntrl}&&[^\\t]]", "");
 	}
 
+	private static final java.util.regex.Pattern SAFE_CONTEXT_PATH =
+			java.util.regex.Pattern.compile("^(/[A-Za-z0-9._~-]+)*$");
+
+	/**
+	 * Builds a same-origin, relative Location value for a customer. The context
+	 * path is only used when it is a plain sequence of path segments; anything
+	 * else (absolute URL, "//host", backslashes, control characters) falls back
+	 * to the application root so the redirect cannot leave this origin (CWE-601).
+	 */
+	static String buildCustomerLocation(String contextPath, long customerId) {
+		String base = (contextPath != null && SAFE_CONTEXT_PATH.matcher(contextPath).matches()) ? contextPath : "";
+		return String.format("%s/customers/%d", base, customerId);
+	}
+
 	private void dispatchEventToSalesForce(String event)
 			throws ClientProtocolException, IOException, AuthenticationException {
 		CloseableHttpClient client = HttpClients.createDefault();
@@ -319,8 +333,8 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", sanitizeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", sanitizeHeaderValue(
+                           buildCustomerLocation(request.getContextPath(), customer1.getId())));
 
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
@@ -366,7 +380,7 @@ public class CustomerController {
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
 		httpResponse.setHeader("Location",
-				sanitizeHeaderValue(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+				sanitizeHeaderValue(buildCustomerLocation(request.getContextPath(), customer.getId())));
 
 		return createdcustomer;
 	}
