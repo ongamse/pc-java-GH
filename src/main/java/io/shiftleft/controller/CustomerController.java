@@ -322,8 +322,9 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", stripHeaderControlChars(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    // relative reference (resolved by the client against this request URL): no request-derived base
+    httpResponse.setHeader("Location", stripHeaderControlChars(
+                           String.format("customers/%s", customer1.getId())));
 
     // response is served as HTML: contextually encode all user-supplied data
     return HtmlUtils.htmlEscape(customer1.toString());
@@ -387,8 +388,9 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
+		// relative reference (resolved by the client against this request URL): no request-derived base
 		httpResponse.setHeader("Location", stripHeaderControlChars(
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+				String.format("customers/%s", customer.getId())));
 
 		return createdcustomer;
 	}
