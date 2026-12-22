@@ -12,6 +12,8 @@ import javax.crypto.spec.SecretKeySpec;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import javax.servlet.http.HttpSession;
+import io.shiftleft.exception.ForbiddenRequestException;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Controller;
 import org.springframework.util.FileCopyUtils;
@@ -61,7 +63,7 @@ public class AdminController {
   }
 
   // helper
-  private boolean isAdmin(String auth)
+  private static boolean isAdmin(String auth)
   {
     try {
       String[] parts = auth.split("\\.", -1);
@@ -80,6 +82,23 @@ public class AdminController {
     } catch (Exception ex) {
       System.out.println(" cookie cannot be verified: "+ex.getMessage());
       return false;
+    }
+  }
+
+  /**
+   * Authorization guard for resources addressed by a client supplied id.
+   * The application has no per-user ownership model, so access to another
+   * record by id is only granted to a session holding a valid, signed admin
+   * token (set by /admin/login). Fails closed with HTTP 403.
+   *
+   * @param request current request (the session is never created here)
+   * @throws ForbiddenRequestException when there is no valid admin session
+   */
+  static void requireAdminSession(HttpServletRequest request) {
+    HttpSession session = request.getSession(false);
+    Object auth = session == null ? null : session.getAttribute("auth");
+    if (auth == null || !isAdmin(auth.toString())) {
+      throw new ForbiddenRequestException();
     }
   }
 
