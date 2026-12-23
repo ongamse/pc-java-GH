@@ -308,8 +308,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", sanitizeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", customerLocation(request, customer1.getId()));
 
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
@@ -354,8 +353,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				sanitizeHeaderValue(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+		httpResponse.setHeader("Location", customerLocation(request, customer.getId()));
 
 		return createdcustomer;
 	}
@@ -372,6 +370,29 @@ public class CustomerController {
 			return null;
 		}
 		return value.replaceAll("[\\p{Cntrl}&&[^\\t]]", "");
+	}
+
+	/** Only same-site, path-only context paths such as "" or "/app" are accepted. */
+	private static final java.util.regex.Pattern SAFE_CONTEXT_PATH =
+			java.util.regex.Pattern.compile("^(/[A-Za-z0-9._~-]+)*$");
+
+	/**
+	 * Builds a same-site relative Location value ("[/context]/customers/{id}").
+	 * The context path is validated against an allowlist so the redirect target can
+	 * never be an absolute URL, protocol-relative URL ("//host") or contain
+	 * control characters; anything else falls back to the root-relative path.
+	 *
+	 * @param request    the current request
+	 * @param customerId the id of the customer
+	 * @return a relative redirect target
+	 */
+	private static String customerLocation(WebRequest request, Object customerId) {
+		String contextPath = request.getContextPath();
+		if (contextPath == null || !SAFE_CONTEXT_PATH.matcher(contextPath).matches()) {
+			contextPath = "";
+		}
+		String id = String.valueOf(customerId).replaceAll("[^A-Za-z0-9_-]", "");
+		return sanitizeHeaderValue(contextPath + "/customers/" + id);
 	}
 
 	/**
