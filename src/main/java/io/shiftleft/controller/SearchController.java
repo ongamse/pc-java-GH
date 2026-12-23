@@ -6,6 +6,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.util.HtmlUtils;
 
 
 /**
@@ -17,7 +18,7 @@ public class SearchController {
   @RequestMapping(value = "/search/user", method = RequestMethod.GET)
   public String doGetSearch(@RequestParam String foo, HttpServletResponse response, HttpServletRequest request) {
     // The search term is treated as plain data and is never parsed or evaluated as an expression.
-    java.lang.Object message = foo;
-    return message.toString();
+    // HTML-encode the user-supplied term before it is used as response content (XSS).
+    return HtmlUtils.htmlEscape(foo);
   }
 }
