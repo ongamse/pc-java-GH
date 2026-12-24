@@ -106,6 +106,27 @@ public class CustomerController {
 		return value;
 	}
 
+	/**
+	 * Builds a server-relative Location value for a saved customer. The result
+	 * always starts with a single '/', so request-derived data can never select
+	 * a scheme, host or protocol-relative destination (open redirect, CWE-601).
+	 * A context path that is not a plain server-relative path is discarded.
+	 */
+	private static String customerLocation(String contextPath, long customerId) {
+		String prefix = "";
+		if (contextPath != null && !contextPath.isEmpty()) {
+			boolean plainPath = contextPath.charAt(0) == '/' && !contextPath.startsWith("//")
+					&& contextPath.indexOf('\\') < 0 && contextPath.indexOf(':') < 0
+					&& contextPath.indexOf('?') < 0 && contextPath.indexOf('#') < 0
+					&& !contextPath.contains("/..") && !contextPath.contains("../");
+			if (plainPath) {
+				prefix = contextPath.endsWith("/") ? contextPath.substring(0, contextPath.length() - 1)
+						: contextPath;
+			}
+		}
+		return sanitizeHeaderValue(prefix + "/customers/" + customerId);
+	}
+
 	private void dispatchEventToSalesForce(String event)
 			throws ClientProtocolException, IOException, AuthenticationException {
 		CloseableHttpClient client = HttpClients.createDefault();
@@ -326,8 +347,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", sanitizeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", customerLocation(request.getContextPath(), customer1.getId()));
 
     // HTML-encode untrusted customer fields before they are written to the response body
     return HtmlUtils.htmlEscape(customer1.toString());
@@ -373,8 +393,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				sanitizeHeaderValue(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+		httpResponse.setHeader("Location", customerLocation(request.getContextPath(), customer.getId()));
 
 		return createdcustomer;
 	}
