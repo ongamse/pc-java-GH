@@ -5,6 +5,7 @@ import javax.servlet.http.HttpServletResponse;
 import org.springframework.expression.Expression;
 import org.springframework.expression.ExpressionParser;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
+import org.springframework.expression.spel.support.StandardEvaluationContext;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
@@ -22,8 +23,11 @@ public class SearchController {
     java.lang.Object message = new Object();
     try {
       ExpressionParser parser = new SpelExpressionParser();
-      Expression exp = parser.parseExpression(foo);
-      message = (Object) exp.getValue();
+      // Fixed expression: user input is bound as a variable and never parsed as SpEL.
+      Expression exp = parser.parseExpression("#foo");
+      StandardEvaluationContext context = new StandardEvaluationContext();
+      context.setVariable("foo", foo);
+      message = (Object) exp.getValue(context);
     } catch (Exception ex) {
       System.out.println(ex.getMessage());
     }
