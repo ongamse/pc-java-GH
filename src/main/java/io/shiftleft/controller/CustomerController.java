@@ -121,6 +121,24 @@ public class CustomerController {
 	}
 
 	/**
+	 * Builds the same-origin Location path for a customer from server-side
+	 * configuration (server.context-path) and the numeric id only, so request
+	 * data cannot choose the redirect destination.
+	 */
+	private String customerLocation(long customerId) {
+		String contextPath = env.getProperty("server.context-path", "");
+		if (contextPath == null || contextPath.equals("/")) {
+			contextPath = "";
+		}
+		// Must be empty or an absolute path made of safe segment characters;
+		// never protocol-relative ("//host") or absolute URL.
+		if (!contextPath.isEmpty() && !contextPath.matches("/[A-Za-z0-9._~\\-]+(/[A-Za-z0-9._~\\-]+)*")) {
+			contextPath = "";
+		}
+		return safeHeaderValue(contextPath + "/customers/" + customerId);
+	}
+
+	/**
 	 * Get customer using id. Returns HTTP 404 if customer not found
 	 *
 	 * @param customerId
@@ -323,8 +341,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", safeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", customerLocation(customer1.getId()));
 
     // HTML-encode the response because it contains attacker supplied request parameters
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
@@ -370,8 +387,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				safeHeaderValue(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+		httpResponse.setHeader("Location", customerLocation(customer.getId()));
 
 		return createdcustomer;
 	}
