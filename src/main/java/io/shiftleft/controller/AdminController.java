@@ -1,13 +1,14 @@
 package io.shiftleft.controller;
 
 import io.shiftleft.model.AuthToken;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.ObjectInputStream;
-import java.io.ObjectOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.Base64;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -27,16 +28,63 @@ import org.springframework.web.bind.annotation.RequestMethod;
 public class AdminController {
   private String fail = "redirect:/";
 
+  private static final String HMAC_ALGORITHM = "HmacSHA256";
+  // key used to sign the auth cookie; taken from the environment, random per process otherwise
+  private static final byte[] AUTH_KEY = loadAuthKey();
+
+  private static byte[] loadAuthKey() {
+    String configured = System.getenv("AUTH_TOKEN_SECRET");
+    if (configured != null && !configured.isEmpty()) {
+      return configured.getBytes(StandardCharsets.UTF_8);
+    }
+    byte[] key = new byte[32];
+    new SecureRandom().nextBytes(key);
+    return key;
+  }
+
+  private static String sign(String payload) throws GeneralSecurityException {
+    Mac mac = Mac.getInstance(HMAC_ALGORITHM);
+    mac.init(new SecretKeySpec(AUTH_KEY, HMAC_ALGORITHM));
+    byte[] sig = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
+  }
+
+  /**
+   * Encode a token as "base64url(role).signature" without Java serialization.
+   */
+  private static String encodeToken(AuthToken token) throws GeneralSecurityException {
+    String payload = Base64.getUrlEncoder().withoutPadding()
+        .encodeToString(Integer.toString(token.getRole()).getBytes(StandardCharsets.UTF_8));
+    return payload + "." + sign(payload);
+  }
+
+  /**
+   * Verify the signature and parse the role; returns null when the value is invalid.
+   */
+  private static AuthToken decodeToken(String value) throws GeneralSecurityException {
+    int dot = value.indexOf('.');
+    if (dot <= 0 || dot != value.lastIndexOf('.')) {
+      return null;
+    }
+    String payload = value.substring(0, dot);
+    String signature = value.substring(dot + 1);
+    if (!MessageDigest.isEqual(sign(payload).getBytes(StandardCharsets.UTF_8),
+        signature.getBytes(StandardCharsets.UTF_8))) {
+      return null;
+    }
+    int role = Integer.parseInt(
+        new String(Base64.getUrlDecoder().decode(payload), StandardCharsets.UTF_8));
+    return new AuthToken(role);
+  }
+
   // helper
   private boolean isAdmin(String auth)
   {
     try {
-      ByteArrayInputStream bis = new ByteArrayInputStream(Base64.getDecoder().decode(auth));
-      ObjectInputStream objectInputStream = new ObjectInputStream(bis);
-      Object authToken = objectInputStream.readObject();
-      return ((AuthToken) authToken).isAdmin();
+      AuthToken authToken = decodeToken(auth);
+      return authToken != null && authToken.isAdmin();
     } catch (Exception ex) {
-      System.out.println(" cookie cannot be deserialized: "+ex.getMessage());
+      System.out.println(" cookie cannot be decoded: "+ex.getMessage());
       return false;
     }
   }
@@ -103,10 +151,7 @@ public class AdminController {
       if(pass[1] != null && pass[1].length()>0 && pass[1].equals("shiftleftsecret"))
       {
         AuthToken authToken = new AuthToken(AuthToken.ADMIN);
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        ObjectOutputStream oos = new ObjectOutputStream(bos);
-        oos.writeObject(authToken);
-        String cookieValue = new String(Base64.getEncoder().encode(bos.toByteArray()));
+        String cookieValue = encodeToken(authToken);
         response.addCookie(new Cookie("auth", cookieValue ));
 
         // cookie is lost after redirection
