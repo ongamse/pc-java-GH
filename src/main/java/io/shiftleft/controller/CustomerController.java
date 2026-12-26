@@ -336,8 +336,8 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", requireNoCrlf(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    // fixed, server-controlled relative path (numeric id only); no request-derived prefix
+    httpResponse.setHeader("Location", requireNoCrlf(String.format("/customers/%d", customer1.getId())));
 
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
@@ -382,8 +382,9 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
+		// fixed, server-controlled relative path (numeric id only); no request-derived prefix
 		httpResponse.setHeader("Location",
-				requireNoCrlf(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+				requireNoCrlf(String.format("/customers/%d", customer.getId())));
 
 		return createdcustomer;
 	}
