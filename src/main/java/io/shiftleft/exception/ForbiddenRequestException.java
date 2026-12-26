@@ -1,0 +1,12 @@
+package io.shiftleft.exception;
+
+/**
+ * Thrown when the caller is not authorized to access the requested object.
+ */
+public class ForbiddenRequestException extends RuntimeException {
+  private static final long serialVersionUID = 1L;
+
+  public ForbiddenRequestException() {
+    super("Access denied");
+  }
+}
