@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -22,6 +23,7 @@ import java.util.List;
 
 import java.util.Set;
 import javax.annotation.PostConstruct;
+import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import org.apache.commons.codec.digest.DigestUtils;
 import org.apache.http.HttpHeaders;
@@ -89,6 +91,23 @@ public class CustomerController {
 		log.info("End Loading SalesForce Properties");
 	}
 
+	/**
+	 * Rejects request-derived data containing CR/LF (HTTP response splitting)
+	 * before it is written to a response header. Fails closed with HTTP 400.
+	 */
+	private static String requireNoCrlf(String value) {
+		if (value == null) {
+			return "";
+		}
+		for (int i = 0; i < value.length(); i++) {
+			char c = value.charAt(i);
+			if (c == '\r' || c == '\n' || c == 0) {
+				throw new InvalidCustomerRequestException();
+			}
+		}
+		return value;
+	}
+
 	private void dispatchEventToSalesForce(String event)
 			throws ClientProtocolException, IOException, AuthenticationException {
 		CloseableHttpClient client = HttpClients.createDefault();
@@ -110,7 +129,10 @@ public class CustomerController {
 	 * @return retrieved customer
 	 */
 	@RequestMapping(value = "/customers/{customerId}", method = RequestMethod.GET)
-	public Customer getCustomer(@PathVariable("customerId") Long customerId) {
+	public Customer getCustomer(@PathVariable("customerId") Long customerId, HttpServletRequest httpRequest) {
+
+		/* object-level authorization: only admins may read customer records */
+		AdminController.requireAdmin(httpRequest);
 
 		/* validate customer Id parameter */
       if (null == customerId) {
@@ -202,7 +224,7 @@ public class CustomerController {
             // encode the file settings, md5sum is removed
             String s = new String(Base64.getEncoder().encode(filecontent.replace(md5sum, "").getBytes()));
             // setting the new cookie
-            httpResponse.setHeader("Cookie", "settings=" + s + "," + md5sum);
+            httpResponse.setHeader("Cookie", "settings=" + s + "," + requireNoCrlf(md5sum));
             return;
           }
         }
@@ -238,7 +260,10 @@ public class CustomerController {
     // Check md5sum
     String cookieMD5sum = cookie[1];
     String calcMD5Sum = DigestUtils.md5Hex(base64txt);
-	if(!cookieMD5sum.equals(calcMD5Sum))
+    // constant-time comparison to avoid leaking the digest through timing
+    if(!MessageDigest.isEqual(
+        cookieMD5sum.getBytes(StandardCharsets.UTF_8),
+        calcMD5Sum.getBytes(StandardCharsets.UTF_8)))
     {
       httpResponse.getOutputStream().println("Wrong md5");
       throw new Exception("Invalid MD5");
@@ -248,7 +273,14 @@ public class CustomerController {
     String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");
-	  File file = new File(cpr.getPath()+settings[0]);
+    Path baseDir = Paths.get(cpr.getPath()).toAbsolutePath().normalize();
+    Path targetPath = Paths.get(cpr.getPath() + settings[0]).toAbsolutePath().normalize();
+    // reject any filename that escapes the settings base directory (path traversal)
+    if (!targetPath.startsWith(baseDir) || targetPath.equals(baseDir)) {
+      httpResponse.getOutputStream().println("Invalid settings filename");
+      throw new Exception("Invalid settings filename");
+    }
+    File file = targetPath.toFile();
     if(!file.exists()) {
       file.getParentFile().mkdirs();
     }
@@ -288,7 +320,11 @@ public class CustomerController {
                       @RequestParam String tin,
                       @RequestParam String phoneNumber,
                       HttpServletResponse httpResponse,
-                     WebRequest request) throws IOException{
+                     WebRequest request,
+                     HttpServletRequest servletRequest) throws IOException{
+
+    // object-level authorization: only admins may create/persist customer records
+    AdminController.requireAdmin(servletRequest);
 
     // empty for now, because we debug
     Set<Account> accounts1 = new HashSet<Account>();
@@ -300,10 +336,10 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId()));
+    // fixed, server-controlled relative path (numeric id only); no request-derived prefix
+    httpResponse.setHeader("Location", requireNoCrlf(String.format("/customers/%d", customer1.getId())));
 
-    return customer1.toString().toLowerCase().replace("script","");
+    return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
 
 	/**
@@ -346,8 +382,9 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
+		// fixed, server-controlled relative path (numeric id only); no request-derived prefix
 		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId()));
+				requireNoCrlf(String.format("/customers/%d", customer.getId())));
 
 		return createdcustomer;
 	}
@@ -360,7 +397,10 @@ public class CustomerController {
 	 */
 	@RequestMapping(value = { "/customers/{customerId}" }, method = { RequestMethod.PUT })
 	public void updateCustomer(@RequestBody Customer customer, @PathVariable("customerId") Long customerId,
-			HttpServletResponse httpResponse) {
+			HttpServletResponse httpResponse, HttpServletRequest httpRequest) {
+
+		// object-level authorization: only admins may modify customer records
+		AdminController.requireAdmin(httpRequest);
 
 		if (!customerRepository.exists(customerId)) {
 			httpResponse.setStatus(HttpStatus.NOT_FOUND.value());
@@ -378,7 +418,11 @@ public class CustomerController {
 	 *            the customer id
 	 */
 	@RequestMapping(value = "/customers/{customerId}", method = RequestMethod.DELETE)
-	public void removeCustomer(@PathVariable("customerId") Long customerId, HttpServletResponse httpResponse) {
+	public void removeCustomer(@PathVariable("customerId") Long customerId, HttpServletResponse httpResponse,
+				HttpServletRequest httpRequest) {
+
+		// object-level authorization: only admins may delete customer records
+		AdminController.requireAdmin(httpRequest);
 
 		if (customerRepository.exists(customerId)) {
 			customerRepository.delete(customerId);
