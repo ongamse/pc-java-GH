@@ -106,6 +106,19 @@ public class CustomerController {
 		return value;
 	}
 
+	/**
+	 * Builds the Location header for a customer from the server-configured
+	 * context path (never from the request), so the redirect target is always
+	 * a same-origin path (CWE-601).
+	 */
+	private String customerLocation(Object customerId) {
+		String ctx = env.getProperty("server.servlet.context-path", env.getProperty("server.context-path", ""));
+		if (ctx == null || !ctx.matches("(/[A-Za-z0-9._~-]+)*")) {
+			ctx = "";
+		}
+		return requireSafeHeaderValue(ctx + "/customers/" + customerId);
+	}
+
 	private void dispatchEventToSalesForce(String event)
 			throws ClientProtocolException, IOException, AuthenticationException {
 		CloseableHttpClient client = HttpClients.createDefault();
@@ -324,8 +337,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", requireSafeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", customerLocation(customer1.getId()));
 
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase());
   }
@@ -370,8 +382,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				requireSafeHeaderValue(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+		httpResponse.setHeader("Location", customerLocation(customer.getId()));
 
 		return createdcustomer;
 	}
