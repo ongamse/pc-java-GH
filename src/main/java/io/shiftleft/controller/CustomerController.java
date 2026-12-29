@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.List;
 
 import java.util.Set;
+import java.util.regex.Pattern;
 import javax.annotation.PostConstruct;
 import javax.servlet.http.HttpServletResponse;
 import org.apache.commons.codec.digest.DigestUtils;
@@ -176,6 +177,30 @@ public class CustomerController {
         return value;
       }
 
+      private static final Pattern SAFE_CONTEXT_PATH = Pattern.compile("(/[A-Za-z0-9._~-]+)*");
+
+      /**
+       * Builds a same-origin, relative Location value for a customer resource.
+       * The context path must be empty or a plain absolute path made of safe
+       * segments; anything else (scheme, host, "//", backslash, encoded or
+       * control characters) is rejected so the redirect target can never leave
+       * this origin. Fails closed.
+       *
+       * @param request current request
+       * @param customerId id of the customer resource
+       * @return relative Location value
+       */
+      private static String buildCustomerLocation(WebRequest request, long customerId) {
+        String contextPath = request.getContextPath();
+        if (contextPath == null) {
+          contextPath = "";
+        }
+        if (!SAFE_CONTEXT_PATH.matcher(contextPath).matches()) {
+          throw new IllegalArgumentException("Invalid redirect destination");
+        }
+        return requireSafeHeaderValue(contextPath + "/customers/" + customerId);
+      }
+
       /**
        * Check if settings= is present in cookie
        * @param request
@@ -326,8 +351,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", requireSafeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", buildCustomerLocation(request, customer1.getId()));
 
     // HTML-encode the reflected customer data (phoneNumber etc.) for the HTML response context
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase());
@@ -373,8 +397,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location", requireSafeHeaderValue(
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+		httpResponse.setHeader("Location", buildCustomerLocation(request, customer.getId()));
 
 		return createdcustomer;
 	}
