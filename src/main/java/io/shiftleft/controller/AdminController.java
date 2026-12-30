@@ -1,13 +1,14 @@
 package io.shiftleft.controller;
 
 import io.shiftleft.model.AuthToken;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.ObjectInputStream;
-import java.io.ObjectOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.Base64;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -25,18 +26,44 @@ import org.springframework.web.bind.annotation.RequestMethod;
  */
 @Controller
 public class AdminController {
+  private static final String HMAC_ALGORITHM = "HmacSHA256";
+  // per-process random key: tokens are integrity protected and never deserialized
+  private static final byte[] TOKEN_KEY = new byte[32];
+  static {
+    new SecureRandom().nextBytes(TOKEN_KEY);
+  }
+
   private String fail = "redirect:/";
+
+  private static byte[] sign(byte[] data) throws GeneralSecurityException {
+    Mac mac = Mac.getInstance(HMAC_ALGORITHM);
+    mac.init(new SecretKeySpec(TOKEN_KEY, HMAC_ALGORITHM));
+    return mac.doFinal(data);
+  }
+
+  // cookie format: base64(role) "." base64(hmac(role))
+  private static String createToken(AuthToken token) throws GeneralSecurityException {
+    byte[] role = Integer.toString(token.getRole()).getBytes(StandardCharsets.UTF_8);
+    return Base64.getEncoder().encodeToString(role) + "." + Base64.getEncoder().encodeToString(sign(role));
+  }
 
   // helper
   private boolean isAdmin(String auth)
   {
     try {
-      ByteArrayInputStream bis = new ByteArrayInputStream(Base64.getDecoder().decode(auth));
-      ObjectInputStream objectInputStream = new ObjectInputStream(bis);
-      Object authToken = objectInputStream.readObject();
-      return ((AuthToken) authToken).isAdmin();
+      String[] parts = auth.split("\\.", -1);
+      if (parts.length != 2) {
+        return false;
+      }
+      byte[] role = Base64.getDecoder().decode(parts[0]);
+      byte[] signature = Base64.getDecoder().decode(parts[1]);
+      if (!MessageDigest.isEqual(sign(role), signature)) {
+        return false;
+      }
+      int roleValue = Integer.parseInt(new String(role, StandardCharsets.UTF_8));
+      return new AuthToken(roleValue).isAdmin();
     } catch (Exception ex) {
-      System.out.println(" cookie cannot be deserialized: "+ex.getMessage());
+      System.out.println(" cookie cannot be parsed: "+ex.getMessage());
       return false;
     }
   }
@@ -103,10 +130,7 @@ public class AdminController {
       if(pass[1] != null && pass[1].length()>0 && pass[1].equals("shiftleftsecret"))
       {
         AuthToken authToken = new AuthToken(AuthToken.ADMIN);
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        ObjectOutputStream oos = new ObjectOutputStream(bos);
-        oos.writeObject(authToken);
-        String cookieValue = new String(Base64.getEncoder().encode(bos.toByteArray()));
+        String cookieValue = createToken(authToken);
         response.addCookie(new Cookie("auth", cookieValue ));
 
         // cookie is lost after redirection

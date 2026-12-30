@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -161,6 +162,48 @@ public class CustomerController {
        * @param request
        * @return
        */
+      /**
+       * Neutralizes CR/LF and other control characters so that a value derived
+       * from the request cannot split or inject HTTP headers (CWE-113).
+       *
+       * @param value untrusted value destined for an HTTP header
+       * @return the value without any ISO control characters
+       */
+      private static String headerSafe(String value) {
+        if (value == null) {
+          return "";
+        }
+        StringBuilder sb = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+          char c = value.charAt(i);
+          if (!Character.isISOControl(c)) {
+            sb.append(c);
+          }
+        }
+        return sb.toString();
+      }
+
+      /**
+       * Builds a same-origin, relative Location value for a customer. The base path
+       * comes from server configuration (never from the request) and must be an
+       * absolute path; anything else (scheme, host, protocol-relative "//", "\\")
+       * fails closed to an empty base (CWE-601).
+       *
+       * @param customerId id of the stored customer
+       * @return relative path such as "/customers/42"
+       */
+      private String customerLocation(long customerId) {
+        String base = env.getProperty("server.context-path", "");
+        if (base == null || base.isEmpty() || "/".equals(base)
+            || !base.startsWith("/") || base.startsWith("//")
+            || base.indexOf('\\') >= 0 || base.contains("://")) {
+          base = "";
+        } else if (base.endsWith("/")) {
+          base = base.substring(0, base.length() - 1);
+        }
+        return headerSafe(base + "/customers/" + customerId);
+      }
+
       private boolean checkCookie(WebRequest request) throws Exception {
       	try {
 			return request.getHeader("Cookie").startsWith("settings=");
@@ -202,7 +245,7 @@ public class CustomerController {
             // encode the file settings, md5sum is removed
             String s = new String(Base64.getEncoder().encode(filecontent.replace(md5sum, "").getBytes()));
             // setting the new cookie
-            httpResponse.setHeader("Cookie", "settings=" + s + "," + md5sum);
+            httpResponse.setHeader("Cookie", headerSafe("settings=" + s + "," + md5sum));
             return;
           }
         }
@@ -238,7 +281,7 @@ public class CustomerController {
     // Check md5sum
     String cookieMD5sum = cookie[1];
     String calcMD5Sum = DigestUtils.md5Hex(base64txt);
-	if(!cookieMD5sum.equals(calcMD5Sum))
+	if(!MessageDigest.isEqual(cookieMD5sum.getBytes(StandardCharsets.UTF_8), calcMD5Sum.getBytes(StandardCharsets.UTF_8)))
     {
       httpResponse.getOutputStream().println("Wrong md5");
       throw new Exception("Invalid MD5");
@@ -248,7 +291,14 @@ public class CustomerController {
     String[] settings = new String(Base64.getDecoder().decode(base64txt)).split(",");
 	// storage will have ClassPathResource as basepath
     ClassPathResource cpr = new ClassPathResource("./static/");
-	  File file = new File(cpr.getPath()+settings[0]);
+    // canonicalize and make sure the target stays inside the storage base directory
+    Path baseDir = Paths.get(cpr.getPath()).toAbsolutePath().normalize();
+    Path target = baseDir.resolve(settings[0]).normalize();
+    if (!target.startsWith(baseDir) || target.equals(baseDir)) {
+      httpResponse.getOutputStream().println("Invalid file name");
+      throw new Exception("Invalid file name");
+    }
+    File file = target.toFile();
     if(!file.exists()) {
       file.getParentFile().mkdirs();
     }
@@ -300,10 +350,10 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId()));
+    httpResponse.setHeader("Location", customerLocation(customer1.getId()));
 
-    return customer1.toString().toLowerCase().replace("script","");
+    // contextual HTML encoding of the response body (attacker-controlled fields are echoed back)
+    return HtmlUtils.htmlEscape(customer1.toString());
   }
 
 	/**
@@ -346,8 +396,7 @@ public class CustomerController {
 		Customer createdcustomer = null;
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
-		httpResponse.setHeader("Location",
-				String.format("%s/customers/%s", request.getContextPath(), customer.getId()));
+		httpResponse.setHeader("Location", customerLocation(customer.getId()));
 
 		return createdcustomer;
 	}
