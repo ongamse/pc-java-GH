@@ -106,6 +106,20 @@ public class CustomerController {
 		return value;
 	}
 
+	private static final java.util.regex.Pattern CONTEXT_PATH_PATTERN =
+			java.util.regex.Pattern.compile("^(/[A-Za-z0-9._~-]+)*$");
+
+	/**
+	 * Builds a same-origin, path-only Location value for a customer resource.
+	 * The context path is accepted only if it is a plain sequence of safe path
+	 * segments (never scheme/host, never a protocol-relative "//" prefix);
+	 * otherwise it is dropped so the Location stays a relative path.
+	 */
+	private static String customerLocation(String contextPath, long customerId) {
+		String prefix = (contextPath != null && CONTEXT_PATH_PATTERN.matcher(contextPath).matches()) ? contextPath : "";
+		return "/".equals(prefix) ? "/customers/" + customerId : prefix + "/customers/" + customerId;
+	}
+
 	private void dispatchEventToSalesForce(String event)
 			throws ClientProtocolException, IOException, AuthenticationException {
 		CloseableHttpClient client = HttpClients.createDefault();
@@ -324,8 +338,7 @@ public class CustomerController {
 
     customerRepository.save(customer1);
     httpResponse.setStatus(HttpStatus.CREATED.value());
-    httpResponse.setHeader("Location", safeHeaderValue(String.format("%s/customers/%s",
-                           request.getContextPath(), customer1.getId())));
+    httpResponse.setHeader("Location", customerLocation(request.getContextPath(), customer1.getId()));
 
     return HtmlUtils.htmlEscape(customer1.toString().toLowerCase().replace("script",""));
   }
@@ -371,7 +384,7 @@ public class CustomerController {
 		createdcustomer = customerRepository.save(customer);
 		httpResponse.setStatus(HttpStatus.CREATED.value());
 		httpResponse.setHeader("Location",
-				safeHeaderValue(String.format("%s/customers/%s", request.getContextPath(), customer.getId())));
+				customerLocation(request.getContextPath(), customer.getId()));
 
 		return createdcustomer;
 	}
